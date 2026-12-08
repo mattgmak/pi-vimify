@@ -146,6 +146,7 @@ describe("editing", () => {
       subword: true,
       targets: true,
       changeWritesRegister: false,
+      uppercaseRedo: true,
       leap: true,
     });
 
@@ -211,6 +212,16 @@ describe("editing", () => {
       "delta delta",
       "C put a different text than the yank held",
     );
+  });
+
+  it("redoes with U when uppercaseRedo is on", () => {
+    setPrompt(s(), "hello world");
+    s().send("0", "x"); // delete "h"
+    s().waitForText("ello world");
+    s().send("u"); // undo
+    s().waitForText("hello world");
+    s().send("U"); // redo, the Neovim binding
+    s().waitForText("ello world");
   });
 
   it("stops at subword starts when subword motion is on", () => {

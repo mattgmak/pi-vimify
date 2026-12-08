@@ -1046,6 +1046,31 @@ describe("vimify", () => {
       }
     });
 
+    test("vimify.opts.uppercaseRedo is a boolean, false unless set", () => {
+      assert.equal(readConfig({}).uppercaseRedo, false);
+      assert.equal(
+        readConfig({ vimify: { opts: { uppercaseRedo: true } } }).uppercaseRedo,
+        true,
+      );
+      for (const bad of [1, "true", null]) {
+        assert.throws(
+          () => readConfig({ vimify: { opts: { uppercaseRedo: bad } } }),
+          /vimify\.opts\.uppercaseRedo/,
+          JSON.stringify(bad),
+        );
+      }
+    });
+
+    test("uppercaseRedo on binds NORMAL U to redo, off binds nothing", () => {
+      const on = compileEditorKeys({}, undefined, false, false, false, true);
+      assert.deepEqual(resolveKeys(on.n, [], "U"), {
+        action: "redo",
+        pending: [],
+      });
+      const off = compileEditorKeys({});
+      assert.deepEqual(resolveKeys(off.n, [], "U"), { pending: [] });
+    });
+
     test("vimify.opts.insertBorder takes palette tokens or colour values", () => {
       assert.deepEqual(
         readConfig({

@@ -87,6 +87,9 @@ export const DEFAULT_EX_COMMAND = false;
 /** Whether `c` and `s` write the changed text to the unnamed register. */
 export const DEFAULT_CHANGE_WRITES_REGISTER = true;
 
+/** Whether NORMAL binds `U` to redo, as Neovim's default does. */
+export const DEFAULT_UPPERCASE_REDO = false;
+
 /**
  * The prompt bar's border lines in INSERT mode, `vimify.opts.insertBorder`: the
  * palette's `thinkingMedium` colour above and below until one is set.
@@ -530,6 +533,7 @@ function promptModeDefaults(
   surround: boolean,
   leap: boolean,
   targets = false,
+  uppercaseRedo = DEFAULT_UPPERCASE_REDO,
 ): { readonly n: Bindings; readonly x: Bindings } {
   const normal: Bindings = {
     ...PROMPT_DEFAULTS,
@@ -543,6 +547,9 @@ function promptModeDefaults(
   if (leap) {
     (normal as Record<string, unknown>).leap = PROMPT_KEYS.leap;
     (select as Record<string, unknown>).leap = PROMPT_KEYS.leap;
+  }
+  if (uppercaseRedo) {
+    (normal as Record<string, unknown>).redo = [...PROMPT_KEYS.redo, "U"];
   }
   if (surround) {
     Object.assign(normal as Record<string, unknown>, SURROUND_KEYS);
@@ -794,6 +801,8 @@ export interface Config {
   readonly exCommand: boolean;
   /** Whether `c` and `s` write the changed text to the unnamed register. */
   readonly changeWritesRegister: boolean;
+  /** Whether NORMAL binds `U` to redo. */
+  readonly uppercaseRedo: boolean;
   /** Columns Pi pads every transcript row with, from its `outputPad` setting. */
   readonly pad: number;
   /** The prompt bar's upper and lower border colours in INSERT mode. */
@@ -831,6 +840,7 @@ const OPTS = [
   "externalEditor",
   "exCommand",
   "changeWritesRegister",
+  "uppercaseRedo",
   "insertBorder",
   "borderSync",
   "labelSync",
@@ -977,8 +987,9 @@ export function compileEditorKeys(
   surround = DEFAULT_SURROUND,
   leap = DEFAULT_LEAP,
   targets = DEFAULT_TARGETS,
+  uppercaseRedo = DEFAULT_UPPERCASE_REDO,
 ): Readonly<Record<ModeOf<"prompt">, Keymap>> {
-  const defaults = promptModeDefaults(surround, leap, targets);
+  const defaults = promptModeDefaults(surround, leap, targets, uppercaseRedo);
   return {
     i: compileMode("prompt", "i", tables.i, keybindings, defaults.i, targets),
     n: compileMode("prompt", "n", tables.n, keybindings, defaults.n, targets),
@@ -1199,6 +1210,8 @@ export interface Opts {
   readonly exCommand: boolean;
   /** Whether `c` and `s` write the changed text to the unnamed register. */
   readonly changeWritesRegister: boolean;
+  /** Whether NORMAL binds `U` to redo. */
+  readonly uppercaseRedo: boolean;
   readonly insertBorder: InsertBorder;
 }
 
@@ -1246,6 +1259,7 @@ export function readSettings(settings: unknown): Settings {
         externalEditor: DEFAULT_EXTERNAL_EDITOR,
         exCommand: DEFAULT_EX_COMMAND,
         changeWritesRegister: DEFAULT_CHANGE_WRITES_REGISTER,
+        uppercaseRedo: DEFAULT_UPPERCASE_REDO,
         insertBorder: { ...DEFAULT_INSERT_BORDER },
         borderSync: { ...DEFAULT_BORDER_SYNC },
         labelSync: { ...DEFAULT_LABEL_SYNC },
@@ -1301,6 +1315,7 @@ export function readSettings(settings: unknown): Settings {
       changeWritesRegister: changeWritesRegisterSetting(
         opts.changeWritesRegister,
       ),
+      uppercaseRedo: uppercaseRedoSetting(opts.uppercaseRedo),
       insertBorder: insertBorderSetting(opts.insertBorder),
       borderSync: borderSyncSetting(opts.borderSync),
       labelSync: labelSyncSetting(opts.labelSync),
@@ -1373,6 +1388,7 @@ export function compileConfig(settings: Settings): Config {
     externalEditor: settings.opts.externalEditor,
     exCommand: settings.opts.exCommand,
     changeWritesRegister: settings.opts.changeWritesRegister,
+    uppercaseRedo: settings.opts.uppercaseRedo,
     insertBorder: settings.opts.insertBorder,
     borderSync: settings.opts.borderSync,
     labelSync: settings.opts.labelSync,
@@ -1385,6 +1401,7 @@ export function compileConfig(settings: Settings): Config {
         settings.opts.surround,
         settings.opts.leap,
         settings.opts.targets,
+        settings.opts.uppercaseRedo,
       ),
     },
   };
@@ -1582,6 +1599,17 @@ function changeWritesRegisterSetting(value: unknown): boolean {
   if (typeof value !== "boolean") {
     throw new Error(
       `${SETTINGS_KEY}.opts.changeWritesRegister: ${JSON.stringify(value)} is not a boolean`,
+    );
+  }
+  return value;
+}
+
+/** `vimify.opts.uppercaseRedo`: whether NORMAL binds `U` to redo. */
+function uppercaseRedoSetting(value: unknown): boolean {
+  if (value === undefined) return DEFAULT_UPPERCASE_REDO;
+  if (typeof value !== "boolean") {
+    throw new Error(
+      `${SETTINGS_KEY}.opts.uppercaseRedo: ${JSON.stringify(value)} is not a boolean`,
     );
   }
   return value;
