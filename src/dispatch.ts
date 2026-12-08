@@ -19,7 +19,13 @@ import { resolveKeys, typedChar } from "./config.ts";
 import { jumped } from "./jumplist.ts";
 import { markChar, markPos, setMark } from "./marks.ts";
 import { handleSearchKey } from "./search.ts";
-import { charRange, copyRange, copyRows, linewiseRows } from "./selection.ts";
+import {
+  charRange,
+  copyRange,
+  copyRows,
+  leaveVisual,
+  linewiseRows,
+} from "./selection.ts";
 import type {
   ActionEffects,
   MarkWaiting,
@@ -29,6 +35,12 @@ import type {
   State,
 } from "./state.ts";
 import { clearOperator, firstNonBlank, move } from "./state.ts";
+import {
+  type SurroundWaiting,
+  surroundAdd,
+  surroundChange,
+  surroundDelete,
+} from "./surround.ts";
 import type { CharMotion, MotionTarget, ObjectDefinition } from "./text.ts";
 import {
   bigClassAt,
@@ -149,6 +161,13 @@ const OPERATOR_ACTIONS: ReadonlySet<Action> = new Set<Action>([
   "outdentLine",
 ]);
 
+/** The surround actions, which wait for their motion, target or character. */
+const SURROUND_ACTIONS: ReadonlySet<Action> = new Set<Action>([
+  "surroundAdd",
+  "surroundDelete",
+  "surroundChange",
+]);
+
 /** A zone's own runner: the prompt editor's editing keys. */
 export type ZoneRunner = (
   state: State,
@@ -191,6 +210,9 @@ export function handleKey(
     return takeCharArgument(state, effects, token, operate);
   if (state.markWaiting !== null) {
     return takeMarkKey(state, effects, token, state.markWaiting);
+  }
+  if (state.surround !== null) {
+    return takeSurroundKey(state, effects, token, keymap);
   }
   if (state.operator !== null) {
     return handleOperatorKey(
@@ -331,6 +353,18 @@ function handleOperatorKey(
     operatorKeys: [],
     count: null,
   };
+  if (SURROUND_ACTIONS.has(action)) {
+    return {
+      ...clearOperator(moved),
+      surround: {
+        action,
+        count: times,
+        range: null,
+        target: null,
+        pending: [],
+      },
+    };
+  }
   const kind = CHAR_MOTIONS.get(action);
   if (kind !== undefined) {
     return { ...moved, charWaiting: { kind, count: times } };
@@ -539,6 +573,115 @@ function takeMarkKey(
     case "lineKeepJumps":
       return move(bare, line);
   }
+}
+
+/**
+ * The next key for a surround action: its motion, its target character, or
+ * the character that names the pair. Escape drops it.
+ */
+function takeSurroundKey(
+  state: State,
+  effects: ActionEffects,
+  token: string,
+  keymap: Keymap,
+): State {
+  const waiting = state.surround;
+  const bare: State = { ...state, surround: null };
+  if (token === "escape") return bare;
+  if (waiting.action === "add" && waiting.range === null) {
+    const found = surroundMotionRange(state, token, keymap, waiting);
+    if (found === "pending")
+      return {
+        ...state,
+        surround: {
+          ...waiting,
+          pending: resolveKeys(keymap, [], token).pending,
+        },
+      };
+    if (found === null) return bare;
+    return { ...state, surround: { ...waiting, range: found, pending: [] } };
+  }
+  const char = typedChar(token);
+  if (char === null) return bare;
+  if (waiting.action === "change" && waiting.target === null) {
+    return { ...state, surround: { ...waiting, target: char } };
+  }
+  const next = applySurround(bare, effects, waiting, char);
+  return next === null ? bare : next;
+}
+
+/** Apply the surround step the waiting state names, or null when it finds none. */
+function applySurround(
+  state: State,
+  effects: ActionEffects,
+  waiting: SurroundWaiting,
+  char: string,
+): State | null {
+  let next: State | null = null;
+  switch (waiting.action) {
+    case "add":
+    case "visual":
+      next =
+        waiting.range === null ? null : surroundAdd(state, waiting.range, char);
+      break;
+    case "delete":
+      next = surroundDelete(state, char);
+      break;
+    case "change":
+      next =
+        waiting.target === null
+          ? null
+          : surroundChange(state, waiting.target, char);
+      break;
+  }
+  if (next === null) {
+    effects.notify("Couldn't find that object");
+    return null;
+  }
+  return waiting.action === "visual" ? leaveVisual(next) : next;
+}
+
+/**
+ * The range a surround add takes from a motion, object, or `s` for the row.
+ * Returns "pending" while an object's sequence is still incomplete.
+ */
+function surroundMotionRange(
+  state: State,
+  token: string,
+  keymap: Keymap,
+  waiting: SurroundWaiting,
+): OperatorRange | "pending" | null {
+  const object = resolveObjectKeys(keymap, waiting.pending, token);
+  if (object.action !== undefined) {
+    const spec = object.action.select(state, waiting.count);
+    return spec === null
+      ? null
+      : { start: spec.start, end: spec.end, linewise: spec.linewise };
+  }
+  if (object.pending.length > 0) return "pending";
+  const resolution = resolveKeys(keymap, [], token);
+  if (resolution.action === undefined) return null;
+  const action = resolution.action.name as Action;
+  if (action === "substitute" || action === "substituteLine") {
+    const line = lineAt(state.lines, state.breaks, state.cursor.row);
+    const start = firstNonBlank(state, line.start);
+    return {
+      start,
+      end: { row: state.cursor.row, col: Math.max(0, line.length - 1) },
+      linewise: false,
+    };
+  }
+  if (!MOTIONS.has(action)) return null;
+  const target = motionTarget(state, action, waiting.count);
+  if (target === null) return null;
+  const range = charRange(
+    state.lines,
+    state.cursor,
+    target.pos,
+    true,
+    FORWARD_MOTIONS.has(action),
+  );
+  return range === null ? null : { ...range, linewise: false };
 }
 
 /** `;` and `,` under an operator: cover through the character the last search found. */

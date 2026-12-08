@@ -86,6 +86,12 @@ import {
 import { blockObject } from "../src/selection.ts";
 import { createState, scrollBy, setHeight, setLines } from "../src/state.ts";
 import {
+  pairFor,
+  surroundAdd,
+  surroundChange,
+  surroundDelete,
+} from "../src/surround.ts";
+import {
   fileAt,
   linkAt,
   matchingBracket,
@@ -8411,6 +8417,59 @@ describe("vimify", () => {
         () => readConfig({ vimify: { opts: { promptMarker: "yes" } } }),
         /promptMarker/,
       );
+    });
+  });
+
+  describe("surround", () => {
+    /** A one-line state with the cursor on the character `at`. */
+    const at = (text, atCol) => ({
+      ...createState([text], { height: 1 }),
+      cursor: { row: 0, col: atCol },
+    });
+
+    test("vimify.opts.surround is on unless set off", () => {
+      assert.equal(readConfig({}).surround, true);
+      assert.equal(
+        readConfig({ vimify: { opts: { surround: false } } }).surround,
+        false,
+      );
+      assert.throws(
+        () => readConfig({ vimify: { opts: { surround: "yes" } } }),
+        /surround/,
+      );
+    });
+
+    test("ds removes the quotes around the cursor and keeps the text", () => {
+      const state = at('say "hi" now', 6);
+      const next = surroundDelete(state, '"');
+      assert.equal(next.lines[0], "say hi now");
+    });
+
+    test("cs changes the pair around the cursor", () => {
+      const state = at('say "hi" now', 6);
+      const next = surroundChange(state, '"', "'");
+      assert.equal(next.lines[0], "say 'hi' now");
+    });
+
+    test("ds removes the brackets and keeps what they held", () => {
+      const state = at("call(foo)", 5);
+      const next = surroundDelete(state, "(");
+      assert.equal(next.lines[0], "callfoo");
+    });
+
+    test("surroundAdd wraps a range in the pair the character names", () => {
+      const state = at("hello", 2);
+      const next = surroundAdd(
+        state,
+        { start: { row: 0, col: 0 }, end: { row: 0, col: 4 }, linewise: false },
+        "(",
+      );
+      assert.equal(next.lines[0], "(hello)");
+    });
+
+    test("a letter that names no pair adds nothing", () => {
+      assert.equal(pairFor("q"), null);
+      assert.equal(pairFor("b")[0], "(");
     });
   });
 

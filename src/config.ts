@@ -64,6 +64,9 @@ export const DEFAULT_AUTOWRAP = false;
 /** Whether the composer shows the ` N `/` I `/` V `/` L ` mode marker. */
 export const DEFAULT_PROMPT_MARKER = false;
 
+/** Whether the prompt binds the surround keys `ys`, `ds`, `cs` and Visual `S`. */
+export const DEFAULT_SURROUND = true;
+
 /**
  * The prompt bar's border lines in INSERT mode, `vimify.opts.insertBorder`: the
  * palette's `thinkingMedium` colour above and below until one is set.
@@ -386,24 +389,26 @@ const ACTIONS: ReadonlyMap<string, ActionDefinition> = new Map([
       run: (state) => ({ ...state, pending: [], count: null }),
     },
   ],
-  ...[...Object.keys(READER_KEYS), ...Object.keys(PROMPT_KEYS)].map(
-    (name): [string, ActionDefinition] => [
+  ...[
+    ...Object.keys(READER_KEYS),
+    ...Object.keys(PROMPT_KEYS),
+    "surroundVisual",
+  ].map((name): [string, ActionDefinition] => [
+    name,
+    {
       name,
-      {
-        name,
-        zones:
-          name in PROMPT_KEYS
-            ? ["prompt"]
-            : READER_ONLY.has(name)
-              ? ["reader"]
-              : ["reader", "prompt"],
-        // The prompt editor runs its editing keys itself; the reader's switch runs
-        // the rest, and leaves a prompt-only name alone.
-        run: (state, action, effects, count, styled) =>
-          runAction(state, action as Action, effects, count, styled),
-      },
-    ],
-  ),
+      zones:
+        name in PROMPT_KEYS || name === "surroundVisual"
+          ? ["prompt"]
+          : READER_ONLY.has(name)
+            ? ["reader"]
+            : ["reader", "prompt"],
+      // The prompt editor runs its editing keys itself; the reader's switch runs
+      // the rest, and leaves a prompt-only name alone.
+      run: (state, action, effects, count, styled) =>
+        runAction(state, action as Action, effects, count, styled),
+    },
+  ]),
 ]);
 
 /** Token sequences are joined with a separator no key can contain. */
@@ -444,6 +449,24 @@ const PROMPT_SELECT_DEFAULTS: Bindings = {
 };
 
 /**
+ * The surround keys, merged over the prompt's defaults when `surround` is on.
+ * Visual `S` replaces `substituteLine` there.
+ */
+const SURROUND_KEYS: Bindings = {
+  surroundAdd: ["ys"],
+  surroundDelete: ["ds"],
+  surroundChange: ["cs"],
+};
+
+/** A prompt selection with surround on: Visual `S` surrounds instead of substituting. */
+const PROMPT_SELECT_SURROUND_DEFAULTS: Bindings = {
+  ...PROMPT_SELECT_DEFAULTS,
+  ...SURROUND_KEYS,
+  substituteLine: [],
+  surroundVisual: ["S"],
+};
+
+/**
  * NORMAL's keys: Esc enters the transcript, leaving `ctrl+c` to interrupt the
  * running response.
  */
@@ -451,6 +474,12 @@ const PROMPT_NORMAL_DEFAULTS: Bindings = {
   ...PROMPT_DEFAULTS,
   cancel: [],
   [TO_TRANSCRIPT]: ENTRY_KEYS.n,
+};
+
+/** NORMAL with surround on: the surround keys join the normal keys. */
+const PROMPT_NORMAL_SURROUND_DEFAULTS: Bindings = {
+  ...PROMPT_NORMAL_DEFAULTS,
+  ...SURROUND_KEYS,
 };
 
 /**
@@ -473,6 +502,13 @@ const DEFAULTS: {
     x: PROMPT_SELECT_DEFAULTS,
   },
 };
+
+/** The prompt's defaults with surround on, which compileEditorKeys picks instead. */
+const PROMPT_SURROUND_DEFAULTS = {
+  i: PROMPT_INSERT_DEFAULTS,
+  n: PROMPT_NORMAL_SURROUND_DEFAULTS,
+  x: PROMPT_SELECT_SURROUND_DEFAULTS,
+} as const;
 
 export interface Keymap extends Sequences<ActionDefinition> {
   /** Single-key sequences: `y` starts its operator without waiting for `yy`. */
@@ -678,6 +714,8 @@ export interface Config {
   readonly autowrap: boolean;
   /** Whether the composer draws the mode marker before its first line. */
   readonly promptMarker: boolean;
+  /** Whether the prompt binds the surround keys. */
+  readonly surround: boolean;
   /** Columns Pi pads every transcript row with, from its `outputPad` setting. */
   readonly pad: number;
   /** The prompt bar's upper and lower border colours in INSERT mode. */
@@ -701,6 +739,7 @@ const OPTS = [
   "textwidth",
   "autowrap",
   "promptMarker",
+  "surround",
   "insertBorder",
 ] as const;
 
@@ -841,11 +880,13 @@ export function compileKeys(
 export function compileEditorKeys(
   tables: Partial<Readonly<Record<ModeOf<"prompt">, KeyTable>>> = {},
   keybindings: KeybindingsManager = getKeybindings(),
+  surround = DEFAULT_SURROUND,
 ): Readonly<Record<ModeOf<"prompt">, Keymap>> {
+  const defaults = surround ? PROMPT_SURROUND_DEFAULTS : DEFAULTS.prompt;
   return {
-    i: compileMode("prompt", "i", tables.i, keybindings),
-    n: compileMode("prompt", "n", tables.n, keybindings),
-    x: compileMode("prompt", "x", tables.x, keybindings),
+    i: compileMode("prompt", "i", tables.i, keybindings, defaults.i),
+    n: compileMode("prompt", "n", tables.n, keybindings, defaults.n),
+    x: compileMode("prompt", "x", tables.x, keybindings, defaults.x),
   };
 }
 
@@ -855,6 +896,7 @@ function compileMode(
   mode: KeyMode,
   overrides: KeyTable | undefined,
   keybindings: KeybindingsManager,
+  defaults: Bindings = DEFAULTS[zone][mode],
 ): Keymap {
   const definitions = [...ACTIONS.values()].filter((definition) =>
     definition.zones.includes(ACTION_ZONE[zone]),
@@ -864,7 +906,7 @@ function compileMode(
   );
   const entries = mergeMode(
     `${SETTINGS_KEY}.keys.${zone}.${mode}`,
-    DEFAULTS[zone][mode],
+    defaults,
     overrides ?? {},
     actions,
     // INSERT types, so a text object has nowhere to resolve there.
@@ -1040,6 +1082,8 @@ export interface Opts {
   readonly textwidth: number;
   readonly autowrap: boolean;
   readonly promptMarker: boolean;
+  /** Whether the prompt binds the surround keys. */
+  readonly surround: boolean;
   readonly insertBorder: InsertBorder;
 }
 
@@ -1079,6 +1123,7 @@ export function readSettings(settings: unknown): Settings {
         textwidth: DEFAULT_TEXTWIDTH,
         autowrap: DEFAULT_AUTOWRAP,
         promptMarker: DEFAULT_PROMPT_MARKER,
+        surround: DEFAULT_SURROUND,
         insertBorder: { ...DEFAULT_INSERT_BORDER },
       },
       keys: { transcript: { n: {}, x: {} }, prompt: { i: {}, n: {}, x: {} } },
@@ -1121,6 +1166,7 @@ export function readSettings(settings: unknown): Settings {
       textwidth: textwidthSetting(opts.textwidth),
       autowrap: autowrapSetting(opts.autowrap),
       promptMarker: promptMarkerSetting(opts.promptMarker),
+      surround: surroundSetting(opts.surround),
       insertBorder: insertBorderSetting(opts.insertBorder),
     },
     keys: {
@@ -1182,10 +1228,15 @@ export function compileConfig(settings: Settings): Config {
     textwidth: settings.opts.textwidth,
     autowrap: settings.opts.autowrap,
     promptMarker: settings.opts.promptMarker,
+    surround: settings.opts.surround,
     insertBorder: settings.opts.insertBorder,
     keys: {
       transcript: compileKeys(settings.keys.transcript),
-      prompt: compileEditorKeys(settings.keys.prompt),
+      prompt: compileEditorKeys(
+        settings.keys.prompt,
+        undefined,
+        settings.opts.surround,
+      ),
     },
   };
 }
@@ -1294,6 +1345,17 @@ function promptMarkerSetting(value: unknown): boolean {
   if (typeof value !== "boolean") {
     throw new Error(
       `${SETTINGS_KEY}.opts.promptMarker: ${JSON.stringify(value)} is not a boolean`,
+    );
+  }
+  return value;
+}
+
+/** `vimify.opts.surround`: whether the prompt binds the surround keys. */
+function surroundSetting(value: unknown): boolean {
+  if (value === undefined) return DEFAULT_SURROUND;
+  if (typeof value !== "boolean") {
+    throw new Error(
+      `${SETTINGS_KEY}.opts.surround: ${JSON.stringify(value)} is not a boolean`,
     );
   }
   return value;
