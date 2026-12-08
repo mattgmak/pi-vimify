@@ -7324,6 +7324,22 @@ describe("vimify", () => {
       assert.equal(at.text(), "beta");
     });
 
+    test("redo puts the cursor where the change left it", () => {
+      const at = open();
+      at.type("alpha beta gamma");
+      at.leave();
+      at.press("fileStart");
+      at.press("wordNext");
+      at.press("delete");
+      at.press("wordNext"); // drop "beta "
+      assert.equal(at.text(), "alpha gamma");
+      at.press("undo");
+      assert.equal(at.text(), "alpha beta gamma");
+      at.press("redo");
+      assert.equal(at.text(), "alpha gamma");
+      assert.deepEqual(at.cursor(), { line: 0, col: 6 });
+    });
+
     test("block inserts put the typed text on every selected row", () => {
       const left = open();
       left.type("aa\nbb\ncc");

@@ -262,12 +262,13 @@ describe("editing", () => {
 
   it("redoes with U when uppercaseRedo is on", () => {
     setPrompt(s(), "hello world");
-    s().send("0", "x"); // delete "h"
-    s().waitForText("ello world");
+    s().send("0", "w", "x"); // delete "w" of "world"
+    s().waitForText("hello orld");
     s().send("u"); // undo
     s().waitForText("hello world");
     s().send("U"); // redo, the Neovim binding
-    s().waitForText("ello world");
+    s().waitForText("hello orld");
+    s().waitForCursor({ line: 0, col: 6 });
   });
 
   it("puts before the selection when Visual p maps to P", () => {

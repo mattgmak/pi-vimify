@@ -1458,17 +1458,18 @@ class PromptSession {
     const snapshot = this.redoStack.pop();
     if (snapshot === undefined) return this.state;
     const state = this.readState("normal");
+    const row = clamp(
+      snapshot.cursor.line,
+      0,
+      Math.max(0, snapshot.lines.length - 1),
+    );
     this.redoing = true;
     const restored: State = {
       ...state,
       lines: [...snapshot.lines],
       cursor: {
-        row: clamp(
-          snapshot.cursor.line,
-          0,
-          Math.max(0, snapshot.lines.length - 1),
-        ),
-        col: 0,
+        row,
+        col: clampCol({ lines: snapshot.lines }, row, snapshot.cursor.col),
       },
     };
     this.writeState(restored);
