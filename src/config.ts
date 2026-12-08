@@ -64,6 +64,9 @@ export const DEFAULT_AUTOWRAP = false;
 /** Whether the composer shows the ` N `/` I `/` V `/` L ` mode marker. */
 export const DEFAULT_PROMPT_MARKER = false;
 
+/** Whether the prompt sets the terminal cursor shape per mode. */
+export const DEFAULT_CURSOR_SHAPE = false;
+
 /** Whether the prompt binds the surround keys `ys`, `ds`, `cs` and Visual `S`. */
 export const DEFAULT_SURROUND = true;
 
@@ -716,6 +719,8 @@ export interface Config {
   readonly autowrap: boolean;
   /** Whether the composer draws the mode marker before its first line. */
   readonly promptMarker: boolean;
+  /** Whether the prompt sets the terminal cursor shape per mode. */
+  readonly cursorShape: boolean;
   /** Whether the prompt binds the surround keys. */
   readonly surround: boolean;
   /** Whether NORMAL binds Backspace to the Leap two-key jump. */
@@ -745,6 +750,7 @@ const OPTS = [
   "textwidth",
   "autowrap",
   "promptMarker",
+  "cursorShape",
   "surround",
   "leap",
   "changeWritesRegister",
@@ -1136,6 +1142,7 @@ export function readSettings(settings: unknown): Settings {
         textwidth: DEFAULT_TEXTWIDTH,
         autowrap: DEFAULT_AUTOWRAP,
         promptMarker: DEFAULT_PROMPT_MARKER,
+        cursorShape: DEFAULT_CURSOR_SHAPE,
         surround: DEFAULT_SURROUND,
         leap: DEFAULT_LEAP,
         changeWritesRegister: DEFAULT_CHANGE_WRITES_REGISTER,
@@ -1181,6 +1188,7 @@ export function readSettings(settings: unknown): Settings {
       textwidth: textwidthSetting(opts.textwidth),
       autowrap: autowrapSetting(opts.autowrap),
       promptMarker: promptMarkerSetting(opts.promptMarker),
+      cursorShape: cursorShapeSetting(opts.cursorShape),
       surround: surroundSetting(opts.surround),
       leap: leapSetting(opts.leap),
       changeWritesRegister: changeWritesRegisterSetting(
@@ -1247,6 +1255,7 @@ export function compileConfig(settings: Settings): Config {
     textwidth: settings.opts.textwidth,
     autowrap: settings.opts.autowrap,
     promptMarker: settings.opts.promptMarker,
+    cursorShape: settings.opts.cursorShape,
     surround: settings.opts.surround,
     leap: settings.opts.leap,
     insertBorder: settings.opts.insertBorder,
@@ -1388,6 +1397,17 @@ function leapSetting(value: unknown): boolean {
   if (typeof value !== "boolean") {
     throw new Error(
       `${SETTINGS_KEY}.opts.leap: ${JSON.stringify(value)} is not a boolean`,
+    );
+  }
+  return value;
+}
+
+/** `vimify.opts.cursorShape`: whether the prompt sets the cursor shape. */
+function cursorShapeSetting(value: unknown): boolean {
+  if (value === undefined) return DEFAULT_CURSOR_SHAPE;
+  if (typeof value !== "boolean") {
+    throw new Error(
+      `${SETTINGS_KEY}.opts.cursorShape: ${JSON.stringify(value)} is not a boolean`,
     );
   }
   return value;

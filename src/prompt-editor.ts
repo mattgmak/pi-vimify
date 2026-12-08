@@ -4,7 +4,7 @@
  *
  * The wrapper edits the factory Pi's editor slot builds. In INSERT it forwards
  * every key to Pi but the ones that leave for NORMAL (Esc and `cancel`'s own
- * key, `ctrl+c` by default); in NORMAL and Visual it runs the reader's keymap
+ * key, `ctrl+c` by default. In NORMAL and Visual it runs the reader's keymap
  * through the shared dispatcher, with the prompt's own editing table and
  * operator.
  */
@@ -18,6 +18,7 @@ import { readClipboard, writeClipboard } from "./clipboard.ts";
 import type { Action, Keymap, ModeOf } from "./config.ts";
 import {
   DEFAULT_CHANGE_WRITES_REGISTER,
+  DEFAULT_CURSOR_SHAPE,
   DEFAULT_SHIFTWIDTH,
   DEFAULT_TEXTWIDTH,
   KEY_OPTIONS,
@@ -27,6 +28,7 @@ import {
   TO_TRANSCRIPT,
   typedChar,
 } from "./config.ts";
+import { cursorShapeFor, writeCursorShape } from "./cursor-shape.ts";
 import { handleKey, type ZoneRunner } from "./dispatch.ts";
 import { incrementNumber } from "./increment.ts";
 import { LEAP_PATTERN_LENGTH } from "./leap.ts";
@@ -103,6 +105,8 @@ export interface PromptOptions {
   readonly textwidth?: number;
   /** Whether INSERT wraps at `textwidth` as it types; `vimify.opts.autowrap`. */
   readonly autowrap?: boolean;
+  /** Whether the prompt sets the terminal cursor shape per mode. */
+  readonly cursorShape?: boolean;
   /** Whether `c` and `s` write the changed text to the unnamed register. */
   readonly changeWritesRegister?: boolean;
   readonly readClipboard?: ClipboardReader;
@@ -260,6 +264,7 @@ class SearchBoxView {
   }
 
   render(_width: number): string[] {
+    this.session.syncCursorShape();
     return [...(this.session.boxFrame()?.rows ?? [])];
   }
 
@@ -306,6 +311,8 @@ class PromptSession {
   private clipboardWrite: Promise<void> = Promise.resolve();
   /** The box over the rows above the bar, while a query is typed. */
   private searchOverlay: { hide(): void } | null = null;
+  /** The last cursor shape written to the terminal, to avoid repeat writes. */
+  private lastCursorShape: string | null = null;
   /** The overlay options that place that box, updated before every frame. */
   private searchBoxOptions: Record<string, unknown> | null = null;
 
@@ -322,6 +329,7 @@ class PromptSession {
       textwidth: options.textwidth ?? DEFAULT_TEXTWIDTH,
       changeWritesRegister:
         options.changeWritesRegister ?? DEFAULT_CHANGE_WRITES_REGISTER,
+      cursorShape: options.cursorShape ?? DEFAULT_CURSOR_SHAPE,
       autowrap: options.autowrap ?? false,
       readClipboard: options.readClipboard ?? readClipboard,
       copy: options.copy ?? writeClipboard,
@@ -385,6 +393,14 @@ class PromptSession {
     if (this.state.mode === "insert") return;
     this.writeCursor(afterCursor(this.readState("insert")));
     this.startInsert("a");
+  }
+
+  /** Write the terminal cursor shape for the current mode, when enabled. */
+  syncCursorShape(): void {
+    if (!this.options.cursorShape) return;
+    const shape = cursorShapeFor(this.state.mode);
+    if (shape === this.lastCursorShape) return;
+    if (writeCursorShape(this.editor.tui, shape)) this.lastCursorShape = shape;
   }
 
   /** Start INSERT from the editor's caret, recording `key` for `.`. */

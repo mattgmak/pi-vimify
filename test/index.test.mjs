@@ -35,6 +35,11 @@ import {
   readConfig,
   resolveKeys as resolveKeysOf,
 } from "../src/config.ts";
+import {
+  BAR_CURSOR_SHAPE,
+  BLOCK_CURSOR_SHAPE,
+  cursorShapeFor,
+} from "../src/cursor-shape.ts";
 
 /**
  * Resolve one key against a compiled table, by the name it completes: a keymap
@@ -8577,6 +8582,22 @@ describe("vimify", () => {
 
     test("returns null when the line holds no number", () => {
       assert.equal(incrementNumber("hello", 0, 1n), null);
+    });
+  });
+
+  describe("cursor shape", () => {
+    test("insert and replace ask for the bar cursor", () => {
+      assert.equal(cursorShapeFor("insert"), BAR_CURSOR_SHAPE);
+      assert.equal(cursorShapeFor("replace"), BAR_CURSOR_SHAPE);
+    });
+
+    test("normal and visual ask for the block cursor", () => {
+      assert.equal(cursorShapeFor("normal"), BLOCK_CURSOR_SHAPE);
+      assert.equal(cursorShapeFor("visual"), BLOCK_CURSOR_SHAPE);
+    });
+
+    test("the option defaults off", () => {
+      assert.equal(readConfig({}).cursorShape, false);
     });
   });
 
