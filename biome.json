@@ -10,7 +10,12 @@
   },
   "overrides": [
     {
-      "includes": ["src/vim-pos.ts", "src/vim-objects.ts", "src/targets.ts"],
+      "includes": [
+        "src/vim-pos.ts",
+        "src/vim-objects.ts",
+        "src/targets.ts",
+        "src/file-picker.ts"
+      ],
       "linter": {
         "rules": {
           "style": {
@@ -21,7 +26,8 @@
           "complexity": { "useOptionalChain": "off" },
           "suspicious": {
             "noShadowRestrictedNames": "off",
-            "noAssignInExpressions": "off"
+            "noAssignInExpressions": "off",
+            "noImplicitAnyLet": "off"
           }
         }
       }

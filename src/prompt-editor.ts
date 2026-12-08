@@ -157,6 +157,11 @@ export interface PromptOptions {
    * Off by default, so `Ctrl-X` stays a plain decrement.
    */
   readonly externalEditor?: boolean;
+  /**
+   * Opens a file picker and resolves to the `@path` text to insert. When set,
+   * NORMAL `Ctrl-X Ctrl-F` calls it and inserts the result.
+   */
+  readonly filePicker?: () => Promise<string | undefined>;
 }
 
 /** Where a caret sits in a prompt: the row, and the cell within that row. */
@@ -679,8 +684,9 @@ class PromptSession {
     const token = tokens[0];
     if (token === undefined || this.replayingCtrlX) return false;
     const external = this.options.externalEditor;
+    const picker = this.options.filePicker;
     if (this.ctrlXTimer === undefined) {
-      if (token !== "ctrl+x" || external !== true) return false;
+      if (token !== "ctrl+x" || (external !== true && !picker)) return false;
       this.ctrlXTimer = setTimeout(() => {
         this.ctrlXTimer = undefined;
         this.replayingCtrlX = true;
@@ -698,6 +704,10 @@ class PromptSession {
       this.openExternalEditor();
       return true;
     }
+    if (token === "ctrl+f" && picker) {
+      void this.openFilePicker();
+      return true;
+    }
     this.replayingCtrlX = true;
     try {
       this.handleInput("\x18");
@@ -711,6 +721,13 @@ class PromptSession {
   private openExternalEditor(): void {
     const handlers = (this.editor as unknown as EditorActions).actionHandlers;
     void handlers?.get("app.editor.external")?.();
+  }
+
+  /** Run the file picker and insert its `@path` result at the cursor. */
+  private async openFilePicker(): Promise<void> {
+    const text = await this.options.filePicker?.();
+    if (text === undefined || text === "") return;
+    this.editor.handleInput(text);
   }
   /**
    * Paint what NORMAL shows over Pi's own rendered prompt: the matches of the

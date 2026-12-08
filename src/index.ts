@@ -132,6 +132,7 @@ import {
   loadSettings,
   normalizeKey,
 } from "./config.ts";
+import { FilePicker } from "./file-picker.ts";
 import type { ReaderRecord } from "./marks.ts";
 import {
   MarksFinder,
@@ -247,6 +248,19 @@ class Vimify {
         labelSync: this.config.labelSync,
         labelSide: this.config.labelSide,
         externalEditor: this.config.externalEditor,
+        filePicker: this.config.externalEditor
+          ? () =>
+              ctx.ui.custom<string | undefined>((tui, theme, _kb, done) => {
+                const picker = new FilePicker(
+                  process.cwd(),
+                  theme,
+                  () => tui.requestRender(),
+                  done,
+                );
+                tui.setFocus(picker);
+                return picker;
+              })
+          : undefined,
         open: (target, tui) =>
           openTarget(target, {
             cwd: ctx.cwd,

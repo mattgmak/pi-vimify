@@ -40,6 +40,7 @@ import {
   BLOCK_CURSOR_SHAPE,
   cursorShapeFor,
 } from "../src/cursor-shape.ts";
+import { mention, parseQuery } from "../src/file-picker.ts";
 import { subwordClassAt } from "../src/subword.ts";
 import { TARGETS_OBJECTS } from "../src/targets-objects.ts";
 
@@ -8709,6 +8710,18 @@ describe("vimify", () => {
       assert.throws(() =>
         readConfig({ vimify: { opts: { externalEditor: "yes" } } }),
       );
+    });
+  });
+
+  describe("file picker helpers", () => {
+    test("mention quotes a path with spaces", () => {
+      assert.equal(mention("a b.txt"), '@"a b.txt" ');
+      assert.equal(mention("a.txt"), "@a.txt ");
+    });
+    test("parseQuery keeps a plain term against the project root", () => {
+      const parsed = parseQuery("src/ind", "/proj", "/home/u", () => []);
+      assert.equal(parsed.root, "/proj");
+      assert.equal(parsed.term, "src/ind");
     });
   });
 
