@@ -30,6 +30,7 @@ import {
   resolveKeys,
   typedChar,
 } from "./keys.ts";
+import { type MarkerPaint, paintMarker } from "./mode-marker.ts";
 import {
   autowrapLine,
   leadingIndent,
@@ -153,6 +154,11 @@ export interface PromptOptions {
    */
   readonly borderTop?: ((text: string) => string) | null;
   readonly borderBottom?: ((text: string) => string) | null;
+  /**
+   * Paint for the mode marker in front of the composer text, or null to keep
+   * Pi's own rendering.
+   */
+  readonly promptMarker?: MarkerPaint | null;
   /** Called whenever the prompt's vim mode changes outside `.` replay. */
   readonly onModeChange?: (mode: Mode) => void;
 }
@@ -398,6 +404,7 @@ class PromptSession {
       style: options.style ?? DEFAULT_STYLE,
       borderTop: options.borderTop ?? null,
       borderBottom: options.borderBottom ?? null,
+      promptMarker: options.promptMarker ?? null,
       onModeChange: options.onModeChange ?? (() => {}),
     };
     this.style = this.options.style;
@@ -1031,7 +1038,7 @@ class PromptSession {
    * when the TUI cannot put an overlay there.
    */
   paint(lines: string[], width: number): string[] {
-    const painted = this.paintMarks(lines, width);
+    const painted = this.paintMarker(this.paintMarks(lines, width), width);
     const prompt = this.state.prompt;
     if (prompt === null) return painted;
     const background = this.queryOwnsCursor()
@@ -1041,6 +1048,13 @@ class PromptSession {
       return this.paintQuery(background, width, prompt);
     this.placeSearchBox();
     return background;
+  }
+
+  /** Draw the mode marker on the bar's first line when the option gives a paint. */
+  private paintMarker(lines: string[], width: number): string[] {
+    const paint = this.options.promptMarker;
+    if (paint === null) return lines;
+    return paintMarker(lines, width, this.state.mode, paint);
   }
 
   /** Paint the search matches and, in a Visual mode, the selected cells. */

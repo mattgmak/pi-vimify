@@ -766,6 +766,8 @@ export interface Config {
   readonly smartindent: boolean;
   /** Whether an uppercase character in the query makes a search case-sensitive. */
   readonly smartcase: boolean;
+  /** Whether the composer draws the mode marker before its first line. */
+  readonly promptMarker: boolean;
   /** Columns Pi pads every transcript row with, from its `outputPad` setting. */
   readonly pad: number;
   readonly cursor: CursorShapes | undefined;
@@ -1037,6 +1039,8 @@ export interface Opts {
    * case-insensitive.
    */
   readonly smartcase: boolean;
+  /** Whether the composer shows the ` N `/` I `/` V `/` L ` mode marker. */
+  readonly promptMarker: boolean;
   /**
    * The prompt bar's border lines in INSERT mode; they start as the palette's
    * `thinkingMedium` colour above and below.
@@ -1056,6 +1060,7 @@ export const DEFAULT_OPTS: Opts = {
   autowrap: false,
   smartindent: false,
   smartcase: true,
+  promptMarker: false,
   insertBorder: { top: "thinkingMedium", bottom: "thinkingMedium" },
 };
 
@@ -1172,6 +1177,7 @@ export function compileConfig(settings: Settings): Config {
     autowrap: settings.opts.autowrap,
     smartindent: settings.opts.smartindent,
     smartcase: settings.opts.smartcase,
+    promptMarker: settings.opts.promptMarker,
     cursor: settings.opts.cursor,
     insertBorder: settings.opts.insertBorder,
     keys: {
@@ -1262,6 +1268,7 @@ function optsSetting(value: unknown): Opts {
     autowrap: booleanSetting("autowrap", opts.autowrap),
     smartindent: booleanSetting("smartindent", opts.smartindent),
     smartcase: booleanSetting("smartcase", opts.smartcase),
+    promptMarker: booleanSetting("promptMarker", opts.promptMarker),
     cursor: cursorSetting(raw.cursor),
     insertBorder: insertBorderSetting(raw.insertBorder),
   };
@@ -1292,7 +1299,7 @@ function countSetting(
  * @throws Error naming the option when the value is anything else.
  */
 function booleanSetting(
-  name: "autowrap" | "smartindent" | "smartcase",
+  name: "autowrap" | "smartindent" | "smartcase" | "promptMarker",
   value: unknown,
 ): boolean {
   if (typeof value !== "boolean") {
