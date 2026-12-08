@@ -17,7 +17,7 @@ import {
 import { visibleWidth } from "@earendil-works/pi-tui";
 
 import { runAction } from "./actions.ts";
-import { ESC, ESCAPE, GRAPHEMES, cells as toCells } from "./cells.ts";
+import { ESC, ESCAPE, GRAPHEMES } from "./cells.ts";
 import { readClipboard, writeClipboard } from "./clipboard.ts";
 import type {
   Action,
@@ -44,7 +44,7 @@ import { handleKey, type ZoneRunner } from "./dispatch.ts";
 import { parseEx } from "./ex.ts";
 import { incrementNumber } from "./increment.ts";
 import { LEAP_PATTERN_LENGTH } from "./leap.ts";
-import { type MarkerPaint, paintMarker } from "./mode-marker.ts";
+import { type MarkerPaint, markerWidth, paintMarker } from "./mode-marker.ts";
 import { autowrapLine, reflowLines } from "./reflow.ts";
 import { keepRegister, lastRegister } from "./register.ts";
 import {
@@ -842,13 +842,20 @@ class PromptSession {
    */
   paint(lines: string[], width: number): string[] {
     if (this.exBuffer !== null) return this.paintEx(lines);
-    const painted = this.paintMarker(this.paintMarks(lines, width), width);
+    const [painted, markerCols] = this.paintMarker(
+      this.paintMarks(lines, width),
+      width,
+    );
     const prompt = this.state.prompt;
-    if (prompt === null) return this.paintLeap(painted, width);
+    if (prompt === null) return this.paintLeap(painted, width, markerCols);
     if (this.searchOverlay === null)
-      return this.paintLeap(this.paintQuery(painted, width, prompt), width);
+      return this.paintLeap(
+        this.paintQuery(painted, width, prompt),
+        width,
+        markerCols,
+      );
     this.placeSearchBox();
-    return this.paintLeap(painted, width);
+    return this.paintLeap(painted, width, markerCols);
   }
 
   /** Colour a bar fragment with a theme token, or leave it plain without one. */
@@ -866,7 +873,11 @@ class PromptSession {
   }
 
   /** Draw the open Leap session's labels over the bar's text lines. */
-  private paintLeap(lines: string[], width: number): string[] {
+  private paintLeap(
+    lines: string[],
+    width: number,
+    markerCols: number,
+  ): string[] {
     const leap = this.state.leap;
     if (leap === null || leap.pattern.length < LEAP_PATTERN_LENGTH)
       return lines;
@@ -886,33 +897,34 @@ class PromptSession {
       if (label === undefined) continue;
       const line = out[index + 1];
       if (line === undefined) continue;
-      const col = padding + label.pos.col - segment.startCol;
-      const all = toCells(line);
-      if (col < 0 || col >= all.length) continue;
-      all[col] = {
-        text: this.styled(label.label, "accent"),
-        units: 1,
-        width: 1,
-      };
-      out[index + 1] = all.map((cell) => cell.text).join("");
+      // Only the marker's row shifts its text right; the rest keep the padding.
+      const start = index === 0 ? padding + markerCols : padding;
+      const col = start + label.pos.col - segment.startCol;
+      const painted = replaceCell(
+        line,
+        col,
+        this.styled(label.label, "accent"),
+      );
+      if (painted === undefined) continue;
+      out[index + 1] = painted;
     }
     return out;
   }
 
-  /** Draw the mode marker when the label policy paints the current mode. */
-  private paintMarker(lines: string[], width: number): string[] {
+  /**
+   * Draw the mode marker, and report the columns it puts before the first
+   * text row.
+   */
+  private paintMarker(lines: string[], width: number): [string[], number] {
     const mode = this.state.mode;
     const policy = this.options.labelSync?.[mode] ?? "mode";
-    if (policy === "host") return lines;
+    if (policy === "host") return [lines, 0];
     const paint = this.options.promptMarker;
-    if (paint === null) return lines;
-    return paintMarker(
-      lines,
-      width,
-      mode,
-      paint,
-      this.options.labelSide ?? DEFAULT_LABEL_SIDE,
-    );
+    if (paint === null) return [lines, 0];
+    const side = this.options.labelSide ?? DEFAULT_LABEL_SIDE;
+    const taken = markerWidth(mode, width);
+    const painted = paintMarker(lines, width, mode, paint, side);
+    return [painted, side === "right" ? 0 : taken];
   }
 
   /** Paint the search matches and, in a Visual mode, the selected cells. */
@@ -2820,6 +2832,47 @@ function paintPromptMarks(
   if (last < line.length) text(line.slice(last));
   flush();
   return out;
+}
+
+/**
+ * Replace one display column of a rendered row, leaving its escapes in place.
+ *
+ * `cells` expects a row stripped of colours, so a styled row needs this walk.
+ * An escape counts no column, and only the text around it moves.
+ *
+ * @param line - Row as Pi drew it, escapes included.
+ * @param col - Display column to replace, counted over the row's text.
+ * @param text - What to draw there, styling included.
+ * @returns The new row, or undefined when `col` names no text cell.
+ */
+function replaceCell(
+  line: string,
+  col: number,
+  text: string,
+): string | undefined {
+  let out = "";
+  let at = 0;
+  let done = false;
+  let last = 0;
+  const draw = (chunk: string): void => {
+    for (const { segment } of GRAPHEMES.segment(chunk)) {
+      const width = visibleWidth(segment);
+      if (!done && at <= col && col < at + width) {
+        out += text;
+        done = true;
+      } else {
+        out += segment;
+      }
+      at += width;
+    }
+  };
+  for (const match of line.matchAll(ESCAPE)) {
+    if (match.index > last) draw(line.slice(last, match.index));
+    out += match[0];
+    last = match.index + match[0].length;
+  }
+  if (last < line.length) draw(line.slice(last));
+  return done ? out : undefined;
 }
 
 /**
