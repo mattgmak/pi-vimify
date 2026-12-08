@@ -6908,6 +6908,20 @@ describe("vimify", () => {
       );
     });
 
+    test("]<space> opens a line below and [<space> opens one above", () => {
+      const at = open();
+      at.type("alpha");
+      at.leave();
+      at.wrapped.handleInput("]");
+      at.wrapped.handleInput(" ");
+      assert.equal(at.text(), "alpha\n", "]<space> opens a line below");
+      at.leave();
+      at.press("fileStart");
+      at.wrapped.handleInput("[");
+      at.wrapped.handleInput(" ");
+      assert.equal(at.text(), "\nalpha\n", "[<space> opens a line above");
+    });
+
     test("the force motion makes an operator characterwise and inclusive", async () => {
       const at = open();
       at.type("abc\ndef");
