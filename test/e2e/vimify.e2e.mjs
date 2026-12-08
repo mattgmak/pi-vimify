@@ -147,6 +147,7 @@ describe("editing", () => {
       targets: true,
       changeWritesRegister: false,
       uppercaseRedo: true,
+      visualPutBefore: true,
       leap: true,
     });
 
@@ -222,6 +223,22 @@ describe("editing", () => {
     s().waitForText("hello world");
     s().send("U"); // redo, the Neovim binding
     s().waitForText("ello world");
+  });
+
+  it("puts before the selection when Visual p maps to P", () => {
+    setPrompt(s(), "alpha beta");
+    s().send("0");
+    s().send("y", "i", "w"); // register: "alpha"
+    s().send("w"); // onto "beta"
+    s().send("v", "i", "w"); // select "beta"
+    s().send("p"); // put before the selection, as Neovim's v p to P does
+    s().waitForText("alpha alpha");
+    s().send("0", "p"); // put again: the register must still hold "alpha"
+    sleep(300);
+    assert.ok(
+      !text(s()).includes("beta"),
+      `Visual p overwrote the register: ${JSON.stringify(text(s()))}`,
+    );
   });
 
   it("stops at subword starts when subword motion is on", () => {

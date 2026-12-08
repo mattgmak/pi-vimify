@@ -1071,6 +1071,31 @@ describe("vimify", () => {
       assert.deepEqual(resolveKeys(off.n, [], "U"), { pending: [] });
     });
 
+    test("visualPutBefore on maps Visual p to putBefore, off keeps putAfter", () => {
+      const on = compileEditorKeys(
+        {},
+        undefined,
+        false,
+        false,
+        false,
+        false,
+        true,
+      );
+      assert.deepEqual(resolveKeys(on.x, [], "p"), {
+        action: "putBefore",
+        pending: [],
+      });
+      assert.deepEqual(resolveKeys(on.n, [], "p"), {
+        action: "putAfter",
+        pending: [],
+      });
+      const off = compileEditorKeys({});
+      assert.deepEqual(resolveKeys(off.x, [], "p"), {
+        action: "putAfter",
+        pending: [],
+      });
+    });
+
     test("vimify.opts.insertBorder takes palette tokens or colour values", () => {
       assert.deepEqual(
         readConfig({

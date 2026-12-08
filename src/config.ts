@@ -90,6 +90,9 @@ export const DEFAULT_CHANGE_WRITES_REGISTER = true;
 /** Whether NORMAL binds `U` to redo, as Neovim's default does. */
 export const DEFAULT_UPPERCASE_REDO = false;
 
+/** Whether Visual `p` puts before the selection, as Neovim's `p` to `P` does. */
+export const DEFAULT_VISUAL_PUT_BEFORE = false;
+
 /**
  * The prompt bar's border lines in INSERT mode, `vimify.opts.insertBorder`: the
  * palette's `thinkingMedium` colour above and below until one is set.
@@ -534,6 +537,7 @@ function promptModeDefaults(
   leap: boolean,
   targets = false,
   uppercaseRedo = DEFAULT_UPPERCASE_REDO,
+  visualPutBefore = DEFAULT_VISUAL_PUT_BEFORE,
 ): { readonly n: Bindings; readonly x: Bindings } {
   const normal: Bindings = {
     ...PROMPT_DEFAULTS,
@@ -550,6 +554,10 @@ function promptModeDefaults(
   }
   if (uppercaseRedo) {
     (normal as Record<string, unknown>).redo = [...PROMPT_KEYS.redo, "U"];
+  }
+  if (visualPutBefore) {
+    (select as Record<string, unknown>).putAfter = [];
+    (select as Record<string, unknown>).putBefore = ["p", "P"];
   }
   if (surround) {
     Object.assign(normal as Record<string, unknown>, SURROUND_KEYS);
@@ -803,6 +811,8 @@ export interface Config {
   readonly changeWritesRegister: boolean;
   /** Whether NORMAL binds `U` to redo. */
   readonly uppercaseRedo: boolean;
+  /** Whether Visual `p` puts before the selection. */
+  readonly visualPutBefore: boolean;
   /** Columns Pi pads every transcript row with, from its `outputPad` setting. */
   readonly pad: number;
   /** The prompt bar's upper and lower border colours in INSERT mode. */
@@ -841,6 +851,7 @@ const OPTS = [
   "exCommand",
   "changeWritesRegister",
   "uppercaseRedo",
+  "visualPutBefore",
   "insertBorder",
   "borderSync",
   "labelSync",
@@ -988,8 +999,15 @@ export function compileEditorKeys(
   leap = DEFAULT_LEAP,
   targets = DEFAULT_TARGETS,
   uppercaseRedo = DEFAULT_UPPERCASE_REDO,
+  visualPutBefore = DEFAULT_VISUAL_PUT_BEFORE,
 ): Readonly<Record<ModeOf<"prompt">, Keymap>> {
-  const defaults = promptModeDefaults(surround, leap, targets, uppercaseRedo);
+  const defaults = promptModeDefaults(
+    surround,
+    leap,
+    targets,
+    uppercaseRedo,
+    visualPutBefore,
+  );
   return {
     i: compileMode("prompt", "i", tables.i, keybindings, defaults.i, targets),
     n: compileMode("prompt", "n", tables.n, keybindings, defaults.n, targets),
@@ -1212,6 +1230,8 @@ export interface Opts {
   readonly changeWritesRegister: boolean;
   /** Whether NORMAL binds `U` to redo. */
   readonly uppercaseRedo: boolean;
+  /** Whether Visual `p` puts before the selection. */
+  readonly visualPutBefore: boolean;
   readonly insertBorder: InsertBorder;
 }
 
@@ -1260,6 +1280,7 @@ export function readSettings(settings: unknown): Settings {
         exCommand: DEFAULT_EX_COMMAND,
         changeWritesRegister: DEFAULT_CHANGE_WRITES_REGISTER,
         uppercaseRedo: DEFAULT_UPPERCASE_REDO,
+        visualPutBefore: DEFAULT_VISUAL_PUT_BEFORE,
         insertBorder: { ...DEFAULT_INSERT_BORDER },
         borderSync: { ...DEFAULT_BORDER_SYNC },
         labelSync: { ...DEFAULT_LABEL_SYNC },
@@ -1316,6 +1337,7 @@ export function readSettings(settings: unknown): Settings {
         opts.changeWritesRegister,
       ),
       uppercaseRedo: uppercaseRedoSetting(opts.uppercaseRedo),
+      visualPutBefore: visualPutBeforeSetting(opts.visualPutBefore),
       insertBorder: insertBorderSetting(opts.insertBorder),
       borderSync: borderSyncSetting(opts.borderSync),
       labelSync: labelSyncSetting(opts.labelSync),
@@ -1389,6 +1411,7 @@ export function compileConfig(settings: Settings): Config {
     exCommand: settings.opts.exCommand,
     changeWritesRegister: settings.opts.changeWritesRegister,
     uppercaseRedo: settings.opts.uppercaseRedo,
+    visualPutBefore: settings.opts.visualPutBefore,
     insertBorder: settings.opts.insertBorder,
     borderSync: settings.opts.borderSync,
     labelSync: settings.opts.labelSync,
@@ -1402,6 +1425,7 @@ export function compileConfig(settings: Settings): Config {
         settings.opts.leap,
         settings.opts.targets,
         settings.opts.uppercaseRedo,
+        settings.opts.visualPutBefore,
       ),
     },
   };
@@ -1610,6 +1634,17 @@ function uppercaseRedoSetting(value: unknown): boolean {
   if (typeof value !== "boolean") {
     throw new Error(
       `${SETTINGS_KEY}.opts.uppercaseRedo: ${JSON.stringify(value)} is not a boolean`,
+    );
+  }
+  return value;
+}
+
+/** `vimify.opts.visualPutBefore`: whether Visual `p` puts before the selection. */
+function visualPutBeforeSetting(value: unknown): boolean {
+  if (value === undefined) return DEFAULT_VISUAL_PUT_BEFORE;
+  if (typeof value !== "boolean") {
+    throw new Error(
+      `${SETTINGS_KEY}.opts.visualPutBefore: ${JSON.stringify(value)} is not a boolean`,
     );
   }
   return value;
