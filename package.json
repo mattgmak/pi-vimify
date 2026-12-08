@@ -25,7 +25,8 @@
   "scripts": {
     "check": "biome check .",
     "fix": "biome check --write .",
-    "test": "node --test"
+    "test": "node --test test/index.test.mjs",
+    "test:e2e": "node test/e2e/run.mjs"
   },
   "pi": {
     "extensions": [

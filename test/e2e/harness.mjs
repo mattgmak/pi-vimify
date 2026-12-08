@@ -1,0 +1,254 @@
+/**
+ * The PTY harness: run pi in a detached tmux session, send keys, read results.
+ *
+ * Each session uses its own tmux server socket and a fixed window size. Each
+ * one also uses a throwaway agent dir and makes no model call, so two runs see
+ * the same pane.
+ */
+
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+/** Socket, size and paths shared by every session, fixed for determinism. */
+const SOCKET = "pi-vimify-e2e";
+const WIDTH = 100;
+const HEIGHT = 24;
+const ROOT = fileURLToPath(new URL("../..", import.meta.url));
+const EDITOR_FACTORY = join(ROOT, "test/e2e/editor-factory.ts");
+const VIMIFY = join(ROOT, "src/index.ts");
+const FAKE_EDITOR = join(ROOT, "test/e2e/fake-editor.sh");
+
+/** Sessions to close when the run ends. */
+const live = new Set();
+
+/** Run tmux on the suite's own server socket. */
+export function tmux(args) {
+  return execFileSync("tmux", ["-L", SOCKET, ...args], {
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+}
+
+/** Kill every session the harness started; safe to call twice. */
+export function stopAll() {
+  for (const name of [...live]) {
+    try {
+      tmux(["kill-session", "-t", name]);
+    } catch {
+      // The session already went away, which is what the call asked for.
+    }
+    live.delete(name);
+  }
+}
+
+/**
+ * Start one pi session and wait until its prompt bar draws.
+ *
+ * @param name - tmux session name, unique per run.
+ * @param options - `opts` for the vimify settings, plus extra env.
+ */
+export function launch(name, options = {}) {
+  const dir = mkdtempSync(join(tmpdir(), `pi-vimify-e2e-${name}-`));
+  try {
+    tmux(["kill-session", "-t", name]);
+  } catch {
+    // No stale session of that name.
+  }
+  writeFileSync(
+    join(dir, "settings.json"),
+    JSON.stringify({ vimify: { opts: options.opts ?? {} } }),
+  );
+  const env = {
+    PI_CODING_AGENT_DIR: dir,
+    TERM: "xterm-256color",
+    COLUMNS: String(WIDTH),
+    LINES: String(HEIGHT),
+    VISUAL: FAKE_EDITOR,
+    VIMIFY_E2E_STATE: join(dir, "state.json"),
+    ...options.env,
+  };
+  const exports = Object.entries(env)
+    .map(([key, value]) => `${key}='${value}'`)
+    .join(" ");
+  const command = [
+    `env ${exports}`,
+    "pi",
+    `-e '${EDITOR_FACTORY}'`,
+    `-e '${VIMIFY}'`,
+    "--no-session",
+    "--no-mcp",
+    "--no-skills",
+    "--no-themes",
+    "--no-context-files",
+  ].join(" ");
+  tmux([
+    "new-session",
+    "-d",
+    "-s",
+    name,
+    "-x",
+    String(WIDTH),
+    "-y",
+    String(HEIGHT),
+    command,
+  ]);
+  live.add(name);
+  tmux(["pipe-pane", "-t", name, `cat >> '${join(dir, "raw.log")}'`]);
+  const session = makeSession(name, dir);
+  session.waitUntil(() => barMarker(session.capture()) === "I");
+  return session;
+}
+
+/** Build the handle for a running session. */
+function makeSession(name, dir) {
+  const statePath = join(dir, "state.json");
+  const capture = () => tmux(["capture-pane", "-p", "-t", name]);
+  const state = () => {
+    if (!existsSync(statePath)) return undefined;
+    try {
+      return JSON.parse(readFileSync(statePath, "utf8"));
+    } catch {
+      // The editor writes the file while we read it, so a partial read is
+      // simply not a state yet.
+      return undefined;
+    }
+  };
+  const waitUntil = (check, label, timeoutMs = 8000) => {
+    const deadline = Date.now() + timeoutMs;
+    for (;;) {
+      const value = check();
+      if (value) return value;
+      if (Date.now() > deadline) {
+        throw new Error(
+          `timeout waiting for ${label}\n--- pane ---\n${capture()}`,
+        );
+      }
+      sleep(30);
+    }
+  };
+  return {
+    name,
+    /** Send key names, in order, as tmux spells them. */
+    send(...keys) {
+      tmux(["send-keys", "-t", name, ...keys]);
+    },
+    /** Send literal text, so vim keys reach the prompt as characters. */
+    type(text) {
+      tmux(["send-keys", "-t", name, "-l", text]);
+    },
+    capture,
+    /** False once pi exits and tmux drops the pane. */
+    alive() {
+      try {
+        capture();
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    state,
+    /** Wait for a condition, and name it in errors with `label`. */
+    waitUntil,
+    /** Wait until the bar draws the given mode marker, such as `N`. */
+    waitForMarker(marker, timeoutMs = 8000) {
+      return waitUntil(
+        () => barMarker(capture()) === marker,
+        `marker ${marker}`,
+        timeoutMs,
+      );
+    },
+    /**
+     * Leave any mode for NORMAL, sending Escape until the bar agrees.
+     *
+     * Pi can spend the first Escape on a startup notice, so one key is not
+     * enough: keep sending it until the marker reads `N`.
+     */
+    waitForNormal(timeoutMs = 8000) {
+      const deadline = Date.now() + timeoutMs;
+      for (;;) {
+        if (barMarker(capture()) === "N") return true;
+        if (Date.now() > deadline) {
+          throw new Error(
+            `timeout waiting for marker N\n--- pane ---\n${capture()}`,
+          );
+        }
+        tmux(["send-keys", "-t", name, "Escape"]);
+        sleep(120);
+      }
+    },
+    /** Wait until the prompt text matches `pattern`. */
+    waitForText(pattern, timeoutMs = 8000) {
+      const check = () => {
+        const now = state()?.text ?? "";
+        return pattern instanceof RegExp ? pattern.test(now) : now === pattern;
+      };
+      return waitUntil(check, `text ${String(pattern)}`, timeoutMs);
+    },
+    /** Wait until the caret reaches `{ line, col }`. */
+    waitForCursor(cursor, timeoutMs = 8000) {
+      return waitUntil(
+        () => {
+          const now = state()?.cursor;
+          return now?.line === cursor.line && now?.col === cursor.col;
+        },
+        `cursor ${cursor.line}:${cursor.col}`,
+        timeoutMs,
+      );
+    },
+    /** Raw bytes tmux read from the pane, for escape-sequence checks. */
+    raw() {
+      const path = join(dir, "raw.log");
+      return existsSync(path) ? readFileSync(path, "utf8") : "";
+    },
+    /** Stop the session, leaving the server for the runner's trap. */
+    kill() {
+      try {
+        tmux(["kill-session", "-t", name]);
+      } catch {
+        // Already gone.
+      }
+      live.delete(name);
+    },
+  };
+}
+
+/** Block for `ms` without spawning a process. */
+function sleep(ms) {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+/**
+ * The prompt bar's text lines, marker included, or an empty list when no bar
+ * draws: the reader overlay and a quit both take it away.
+ */
+export function barLines(pane) {
+  const lines = pane.split("\n").map((line) => line.replace(/\s+$/, ""));
+  const border = (line) => /^─{10,}$/.test(line);
+  const bottom = lines.reduce(
+    (found, line, i) => (border(line) ? i : found),
+    -1,
+  );
+  if (bottom < 1) return [];
+  let top = -1;
+  for (let i = bottom - 1; i >= 0; i--) {
+    if (border(lines[i])) {
+      top = i;
+      break;
+    }
+  }
+  if (top < 0) return [];
+  return lines.slice(top + 1, bottom);
+}
+
+/** The mode marker the bar draws, as `I`, `N`, `V`, `R`, `/`, `:` or `>`, or "". */
+export function barMarker(pane) {
+  return barLines(pane)[0]?.match(/^\s*([A-Za-z/:>])/)?.[1] ?? "";
+}
+
+/** Kill the suite's tmux server, whatever sessions it holds. */
+export function killServer() {
+  spawnSync("tmux", ["-L", SOCKET, "kill-server"], { stdio: "ignore" });
+}
