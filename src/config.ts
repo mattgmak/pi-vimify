@@ -110,8 +110,11 @@ export interface InsertBorder {
 /** Where a surface gets its colour: Pi's own, the mode's, or the thinking colour. */
 export type SurfaceSync = "host" | "mode" | "thinking";
 
-/** The side of the bar a label draws on. */
-export type LabelSide = "left" | "right";
+/**
+ * The side of the bar a label draws on. `both` pairs the block letter on the
+ * left of the composer text with the mode word on the bar's lower right.
+ */
+export type LabelSide = "left" | "right" | "both";
 
 /** The border paint policy for each mode, `vimify.opts.borderSync`. */
 export type BorderSyncMap = Partial<Record<Mode, SurfaceSync>>;
@@ -141,8 +144,8 @@ export const DEFAULT_LABEL_SYNC: Record<Mode, SurfaceSync> = {
   "visual-block": "mode",
 };
 
-/** The default label side. */
-export const DEFAULT_LABEL_SIDE: LabelSide = "left";
+/** The default label side: the paired block letter and mode word. */
+export const DEFAULT_LABEL_SIDE: LabelSide = "both";
 
 /**
  * Vim's keys, plus the terminal's own arrows, home/end and page keys. The names
@@ -1674,9 +1677,9 @@ function labelSyncSetting(value: unknown): Record<Mode, SurfaceSync> {
 /** `vimify.opts.labelSide`: the side of the bar the label draws on. */
 function labelSideSetting(value: unknown): LabelSide {
   if (value === undefined) return DEFAULT_LABEL_SIDE;
-  if (value !== "left" && value !== "right") {
+  if (value !== "left" && value !== "right" && value !== "both") {
     throw new Error(
-      `${SETTINGS_KEY}.opts.labelSide: ${JSON.stringify(value)} is not left or right`,
+      `${SETTINGS_KEY}.opts.labelSide: ${JSON.stringify(value)} is not left, right or both`,
     );
   }
   return value;

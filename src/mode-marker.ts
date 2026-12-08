@@ -1,6 +1,7 @@
 /**
- * The mode marker: the ` N ` / ` I ` / ` V ` / ` L ` badge drawn before the
- * composer's first line, in the mode's colour.
+ * The mode marker: the inverse-video ` N ` / ` I ` / ` V ` / ` L ` block drawn
+ * before the composer's first line, plus the mode word drawn on the bar's
+ * lower edge. Both take the mode's colour.
  *
  * Pure: it takes the bar's rendered lines and returns them with the marker in
  * front of the first text line. That line shifts right by the marker's width.
@@ -23,6 +24,17 @@ const MARKER: Record<Mode, string> = {
   "visual-block": " B ",
 };
 
+/** The word each mode draws on the bar's far edge. */
+const WORD: Record<Mode, string> = {
+  normal: "NORMAL",
+  insert: "INSERT",
+  replace: "REPLACE",
+  search: "SEARCH",
+  visual: "VISUAL",
+  "visual-line": "V-LINE",
+  "visual-block": "V-BLOCK",
+};
+
 /** The theme token each marker is painted with. */
 const TOKEN: Record<Mode, ThemeToken> = {
   normal: "borderAccent",
@@ -37,6 +49,9 @@ const TOKEN: Record<Mode, ThemeToken> = {
 /** Paints a mode's marker; built once from the active theme. */
 export type MarkerPaint = (mode: Mode, text: string) => string;
 
+/** Swap the terminal's foreground and background: the block behind a letter. */
+const reverseVideo = (text: string): string => `\x1b[7m${text}\x1b[27m`;
+
 /**
  * The marker painter for a theme.
  *
@@ -49,13 +64,18 @@ export function markerPaint(
   labelSync?: Partial<Record<Mode, SurfaceSync>>,
 ): MarkerPaint {
   return (mode, text) =>
-    theme.fg(labelToken(mode, labelSync?.[mode] ?? "mode"), text);
+    theme.fg(labelToken(mode, labelSync?.[mode] ?? "mode"), reverseVideo(text));
 }
 
 /** The token a label policy paints with. */
 export function labelToken(mode: Mode, policy: SurfaceSync): ThemeToken {
   if (policy === "thinking") return "thinkingMedium";
   return TOKEN[mode];
+}
+
+/** The word a mode draws on the bar's far edge. */
+export function modeWord(mode: Mode): string {
+  return WORD[mode];
 }
 
 /**
@@ -95,8 +115,29 @@ export function shiftLine(
   return marker + sliceByColumn(line, 0, width - taken);
 }
 
+/** Draw the mode word at one edge of a line, shortening the line to fit. */
+function drawWord(
+  line: string,
+  width: number,
+  mode: Mode,
+  paint: MarkerPaint,
+  side: "left" | "right",
+): string {
+  const word = WORD[mode];
+  const taken = visibleWidth(word);
+  if (taken >= width) return line;
+  const label = paint(mode, word);
+  if (side === "right") {
+    return sliceByColumn(line, 0, width - taken) + label;
+  }
+  return label + sliceByColumn(line, taken, width);
+}
+
 /**
  * Draw the marker on the bar's first text line.
+ *
+ * `both` also draws the mode word on the bar's lower right, so the block
+ * letter and the word show at the same time.
  *
  * @param lines - The bar's rendered lines: border, text, border.
  * @param width - Bar width in cells.
@@ -115,5 +156,9 @@ export function paintMarker(
   if (lines.length < 3 || markerWidth(mode, width) === 0) return lines;
   const out = lines.slice();
   out[1] = shiftLine(lines[1] ?? "", width, mode, paint, side);
+  if (side === "both") {
+    const last = lines.length - 1;
+    out[last] = drawWord(lines[last] ?? "", width, mode, paint, "right");
+  }
   return out;
 }

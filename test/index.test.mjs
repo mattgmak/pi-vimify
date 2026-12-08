@@ -8503,7 +8503,7 @@ describe("vimify", () => {
         "visual-block",
       ]) {
         assert.ok(markerWidth(mode, 80) > 0, `${mode} has no marker`);
-        assert.match(paint(mode, "x"), /^[A-Za-z]+:x$/u);
+        assert.match(paint(mode, "x"), /^[A-Za-z]+:\x1b\[7mx\x1b\[27m$/u);
       }
     });
 
@@ -8697,12 +8697,12 @@ describe("vimify", () => {
   });
 
   describe("border and label paint policy", () => {
-    test("the defaults keep INSERT/REPLACE borders and left label", () => {
+    test("the defaults keep INSERT/REPLACE borders and the paired label", () => {
       const config = readConfig({});
       assert.equal(config.borderSync.insert, "thinking");
       assert.equal(config.borderSync.normal, "host");
       assert.equal(config.labelSync.normal, "mode");
-      assert.equal(config.labelSide, "left");
+      assert.equal(config.labelSide, "both");
     });
 
     test("borderSync rejects an unknown mode and value", () => {
@@ -8714,10 +8714,18 @@ describe("vimify", () => {
       );
     });
 
-    test("labelSide accepts left or right only", () => {
+    test("labelSide accepts left, right or both", () => {
       assert.equal(
         readConfig({ vimify: { opts: { labelSide: "right" } } }).labelSide,
         "right",
+      );
+      assert.equal(
+        readConfig({ vimify: { opts: { labelSide: "left" } } }).labelSide,
+        "left",
+      );
+      assert.equal(
+        readConfig({ vimify: { opts: { labelSide: "both" } } }).labelSide,
+        "both",
       );
       assert.throws(() =>
         readConfig({ vimify: { opts: { labelSide: "middle" } } }),
@@ -8733,6 +8741,19 @@ describe("vimify", () => {
         "right",
       );
       assert.match(painted[1] ?? "", /I\s*$/u);
+      assert.equal(painted[2], "+----+");
+    });
+
+    test("the paired label draws the letter left and the word right", () => {
+      const painted = paintMarker(
+        ["+----+", "text", "+----+"],
+        80,
+        "insert",
+        (_mode, text) => text,
+        "both",
+      );
+      assert.match(painted[1] ?? "", /^\s*I\s+text$/u);
+      assert.match(painted[2] ?? "", /INSERT$/u);
     });
   });
 

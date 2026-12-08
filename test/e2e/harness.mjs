@@ -221,31 +221,51 @@ function sleep(ms) {
 }
 
 /**
+ * The mode word painted on a bar border line, `""` for a plain one, and null
+ * for a line that is no border.
+ */
+function borderLabel(line) {
+  if (/^─{10,}$/.test(line)) return "";
+  return (
+    line.match(/^─{6,}([A-Z][A-Z-]{1,7})$/)?.[1] ??
+    line.match(/^([A-Z][A-Z-]{1,7})─{6,}$/)?.[1] ??
+    null
+  );
+}
+
+/** The bar's two border lines, or null when no bar draws. */
+function barEdges(pane) {
+  const lines = pane.split("\n").map((line) => line.replace(/\s+$/, ""));
+  const bottom = lines.reduce(
+    (found, line, i) => (borderLabel(line) !== null ? i : found),
+    -1,
+  );
+  if (bottom < 1) return null;
+  for (let i = bottom - 1; i >= 0; i--) {
+    if (borderLabel(lines[i]) !== null) return { lines, top: i, bottom };
+  }
+  return null;
+}
+
+/**
  * The prompt bar's text lines, marker included, or an empty list when no bar
  * draws: the reader overlay and a quit both take it away.
  */
 export function barLines(pane) {
-  const lines = pane.split("\n").map((line) => line.replace(/\s+$/, ""));
-  const border = (line) => /^─{10,}$/.test(line);
-  const bottom = lines.reduce(
-    (found, line, i) => (border(line) ? i : found),
-    -1,
-  );
-  if (bottom < 1) return [];
-  let top = -1;
-  for (let i = bottom - 1; i >= 0; i--) {
-    if (border(lines[i])) {
-      top = i;
-      break;
-    }
-  }
-  if (top < 0) return [];
-  return lines.slice(top + 1, bottom);
+  const edges = barEdges(pane);
+  return edges === null ? [] : edges.lines.slice(edges.top + 1, edges.bottom);
 }
 
 /** The mode marker the bar draws, as `I`, `N`, `V`, `R`, `/`, `:` or `>`, or "". */
 export function barMarker(pane) {
   return barLines(pane)[0]?.match(/^\s*([A-Za-z/:>])/)?.[1] ?? "";
+}
+
+/** The mode word painted on the bar's lower border, or "" when it draws none. */
+export function barWord(pane) {
+  const edges = barEdges(pane);
+  if (edges === null) return "";
+  return borderLabel(edges.lines[edges.bottom] ?? "") ?? "";
 }
 
 /** Kill the suite's tmux server, whatever sessions it holds. */

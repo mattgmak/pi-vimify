@@ -25,6 +25,7 @@ import type {
 import {
   DEFAULT_CHANGE_WRITES_REGISTER,
   DEFAULT_CURSOR_SHAPE,
+  DEFAULT_LABEL_SIDE,
   DEFAULT_SHIFTWIDTH,
   DEFAULT_TEXTWIDTH,
   KEY_OPTIONS,
@@ -153,7 +154,7 @@ export interface PromptOptions {
   readonly borderSync?: Partial<Record<Mode, SurfaceSync>>;
   /** Per-mode label paint policy. Defaults paint every mode's marker. */
   readonly labelSync?: Partial<Record<Mode, SurfaceSync>>;
-  /** Side of the bar the label draws on. Defaults to the left. */
+  /** Side of the bar the label draws on. Defaults to the paired `both`. */
   readonly labelSide?: LabelSide;
   /**
    * Enables the NORMAL `Ctrl-X Ctrl-E` chord that opens Pi's external editor.
@@ -905,7 +906,7 @@ class PromptSession {
       width,
       mode,
       paint,
-      this.options.labelSide ?? "left",
+      this.options.labelSide ?? DEFAULT_LABEL_SIDE,
     );
   }
 

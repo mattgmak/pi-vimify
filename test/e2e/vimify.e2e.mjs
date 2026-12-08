@@ -8,7 +8,14 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { barMarker, killServer, launch, stopAll, tmux } from "./harness.mjs";
+import {
+  barMarker,
+  barWord,
+  killServer,
+  launch,
+  stopAll,
+  tmux,
+} from "./harness.mjs";
 
 const sessions = new Map();
 
@@ -91,23 +98,29 @@ describe("prompt marker, escape path and increment", () => {
       leap: true,
     });
 
-  it("draws I in INSERT, N in NORMAL, and returns to INSERT on i", () => {
+  it("draws the block letter left and the word right in INSERT and NORMAL", () => {
     assert.equal(barMarker(s().capture()), "I");
+    assert.equal(barWord(s().capture()), "INSERT");
     s().send("Escape");
     s().waitForMarker("N");
+    assert.equal(barWord(s().capture()), "NORMAL");
     s().send("i");
     s().waitForMarker("I");
+    assert.equal(barWord(s().capture()), "INSERT");
     s().send("Escape");
     s().waitForMarker("N");
+    assert.equal(barWord(s().capture()), "NORMAL");
   });
 
   it("draws V, R and / for Visual, Replace and Search", () => {
     s().send("v");
     s().waitForMarker("V");
+    assert.equal(barWord(s().capture()), "VISUAL");
     s().send("Escape");
     s().waitForMarker("N");
     s().send("R");
     s().waitForMarker("R");
+    assert.equal(barWord(s().capture()), "REPLACE");
     s().send("Escape");
     s().waitForMarker("N");
     s().send("/");
