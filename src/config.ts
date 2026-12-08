@@ -82,6 +82,7 @@ export const DEFAULT_TARGETS = false;
 
 /** Whether NORMAL `Ctrl-X Ctrl-E` opens Pi's external editor. */
 export const DEFAULT_EXTERNAL_EDITOR = false;
+export const DEFAULT_EX_COMMAND = false;
 
 /** Whether `c` and `s` write the changed text to the unnamed register. */
 export const DEFAULT_CHANGE_WRITES_REGISTER = true;
@@ -786,6 +787,8 @@ export interface Config {
   readonly targets: boolean;
   /** Whether NORMAL `Ctrl-X Ctrl-E` opens Pi's external editor. */
   readonly externalEditor: boolean;
+  /** Whether `:` opens the minimal EX line. */
+  readonly exCommand: boolean;
   /** Whether `c` and `s` write the changed text to the unnamed register. */
   readonly changeWritesRegister: boolean;
   /** Columns Pi pads every transcript row with, from its `outputPad` setting. */
@@ -823,6 +826,7 @@ const OPTS = [
   "subword",
   "targets",
   "externalEditor",
+  "exCommand",
   "changeWritesRegister",
   "insertBorder",
   "borderSync",
@@ -1188,6 +1192,8 @@ export interface Opts {
   readonly targets: boolean;
   /** Whether NORMAL `Ctrl-X Ctrl-E` opens Pi's external editor. */
   readonly externalEditor: boolean;
+  /** Whether `:` opens the minimal EX line. */
+  readonly exCommand: boolean;
   /** Whether `c` and `s` write the changed text to the unnamed register. */
   readonly changeWritesRegister: boolean;
   readonly insertBorder: InsertBorder;
@@ -1235,6 +1241,7 @@ export function readSettings(settings: unknown): Settings {
         subword: DEFAULT_SUBWORD,
         targets: DEFAULT_TARGETS,
         externalEditor: DEFAULT_EXTERNAL_EDITOR,
+        exCommand: DEFAULT_EX_COMMAND,
         changeWritesRegister: DEFAULT_CHANGE_WRITES_REGISTER,
         insertBorder: { ...DEFAULT_INSERT_BORDER },
         borderSync: { ...DEFAULT_BORDER_SYNC },
@@ -1287,6 +1294,7 @@ export function readSettings(settings: unknown): Settings {
       subword: subwordSetting(opts.subword),
       targets: targetsSetting(opts.targets),
       externalEditor: externalEditorSetting(opts.externalEditor),
+      exCommand: exCommandSetting(opts.exCommand),
       changeWritesRegister: changeWritesRegisterSetting(
         opts.changeWritesRegister,
       ),
@@ -1360,6 +1368,7 @@ export function compileConfig(settings: Settings): Config {
     subword: settings.opts.subword,
     targets: settings.opts.targets,
     externalEditor: settings.opts.externalEditor,
+    exCommand: settings.opts.exCommand,
     insertBorder: settings.opts.insertBorder,
     borderSync: settings.opts.borderSync,
     labelSync: settings.opts.labelSync,
@@ -1536,6 +1545,17 @@ function externalEditorSetting(value: unknown): boolean {
   if (typeof value !== "boolean") {
     throw new Error(
       `${SETTINGS_KEY}.opts.externalEditor: ${JSON.stringify(value)} is not a boolean`,
+    );
+  }
+  return value;
+}
+
+/** `vimify.opts.exCommand`: whether `:` opens the minimal EX line. */
+function exCommandSetting(value: unknown): boolean {
+  if (value === undefined) return DEFAULT_EX_COMMAND;
+  if (typeof value !== "boolean") {
+    throw new Error(
+      `${SETTINGS_KEY}.opts.exCommand: ${JSON.stringify(value)} is not a boolean`,
     );
   }
   return value;

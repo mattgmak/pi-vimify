@@ -261,6 +261,7 @@ class Vimify {
                 return picker;
               })
           : undefined,
+        exCommand: this.config.exCommand,
         open: (target, tui) =>
           openTarget(target, {
             cwd: ctx.cwd,

@@ -36,6 +36,7 @@ import {
 } from "./config.ts";
 import { cursorShapeFor, writeCursorShape } from "./cursor-shape.ts";
 import { handleKey, type ZoneRunner } from "./dispatch.ts";
+import { parseEx } from "./ex.ts";
 import { incrementNumber } from "./increment.ts";
 import { LEAP_PATTERN_LENGTH } from "./leap.ts";
 import { type MarkerPaint, paintMarker } from "./mode-marker.ts";
@@ -162,6 +163,11 @@ export interface PromptOptions {
    * NORMAL `Ctrl-X Ctrl-F` calls it and inserts the result.
    */
   readonly filePicker?: () => Promise<string | undefined>;
+  /**
+   * Enables minimal EX. `:` opens an EX line in the composer, `:w`/`:wq`/`:x`
+   * submit, and the `q` family quits. Off by default.
+   */
+  readonly exCommand?: boolean;
 }
 
 /** Where a caret sits in a prompt: the row, and the cell within that row. */
@@ -348,6 +354,8 @@ class PromptSession {
   private searchOverlay: { hide(): void } | null = null;
   /** The last cursor shape written to the terminal, to avoid repeat writes. */
   private lastCursorShape: string | null = null;
+  /** The EX command line being typed, or null when EX is closed. */
+  private exBuffer: string | null = null;
   /** The overlay options that place that box, updated before every frame. */
   private searchBoxOptions: Record<string, unknown> | null = null;
 
@@ -376,6 +384,12 @@ class PromptSession {
       borderTop: options.borderTop ?? null,
       borderBottom: options.borderBottom ?? null,
       promptMarker: options.promptMarker ?? null,
+      externalEditor: options.externalEditor ?? false,
+      filePicker: options.filePicker,
+      borderSync: options.borderSync,
+      labelSync: options.labelSync,
+      labelSide: options.labelSide,
+      exCommand: options.exCommand ?? false,
     };
     this.style = this.options.style;
     this.state = this.readState("insert");
@@ -448,6 +462,10 @@ class PromptSession {
   }
 
   handleInput(data: string): void {
+    if (this.exBuffer !== null) {
+      this.inputEx(data);
+      return;
+    }
     if (this.state.mode === "insert" || this.state.mode === "replace") {
       this.inputInsert(data);
       return;
@@ -635,6 +653,15 @@ class PromptSession {
     this.syncFromEditor();
     const tokens = normalizeKey(data, KEY_OPTIONS);
     if (this.takeCtrlXChord(tokens, data)) return;
+    if (
+      this.options.exCommand === true &&
+      tokens.length === 1 &&
+      tokens[0] === ":" &&
+      isIdle(this.state)
+    ) {
+      this.openEx();
+      return;
+    }
     for (const token of tokens) {
       if (!this.replaying)
         this.pendingRecord.push(dataFor(tokens, data, token));
@@ -673,6 +700,76 @@ class PromptSession {
     }
     this.redoing = false;
     this.syncSearchBox();
+  }
+
+  /** Open the EX line in NORMAL, capturing keys until Enter or Escape. */
+  private openEx(): void {
+    this.exBuffer = "";
+    this.editor.tui?.requestRender?.();
+  }
+
+  /** Ask Pi's TUI to repaint the bar. */
+  private redraw(): void {
+    this.editor.tui?.requestRender?.();
+  }
+
+  /** Handle one key while an EX command line is open. */
+  private inputEx(data: string): void {
+    const tokens = normalizeKey(data, KEY_OPTIONS);
+    if (tokens.includes("escape") || tokens.includes("ctrl+[")) {
+      this.exBuffer = null;
+      this.redraw();
+      return;
+    }
+    if (tokens.includes("enter") || tokens.includes("ctrl+m")) {
+      this.executeEx(this.exBuffer ?? "");
+      return;
+    }
+    if (tokens.includes("backspace")) {
+      if (this.exBuffer === "") {
+        this.exBuffer = null;
+      } else {
+        this.exBuffer = this.exBuffer.slice(0, -1);
+      }
+      this.redraw();
+      return;
+    }
+    const [token] = tokens;
+    if (token === undefined) return;
+    const char = typedChar(token);
+    if (char === null) return;
+    this.exBuffer = (this.exBuffer ?? "") + char;
+    this.redraw();
+  }
+
+  /** Run an EX command line, then close the EX input. */
+  private executeEx(command: string): void {
+    this.exBuffer = null;
+    const parsed = parseEx(command);
+    if (parsed.name === "") {
+      this.redraw();
+      return;
+    }
+    if (parsed.action === "submit") {
+      this.redraw();
+      this.forwardKey("\r");
+      return;
+    }
+    if (parsed.action === "quit") {
+      if (!parsed.force && this.draft() !== "") {
+        this.options.notify(
+          "Prompt is not empty; use :q! to quit anyway",
+          "warning",
+        );
+        this.redraw();
+        return;
+      }
+      this.options.leave({ type: "quit", force: parsed.force });
+      this.redraw();
+      return;
+    }
+    this.options.notify(`Unsupported ex command: :${command}`, "warning");
+    this.redraw();
   }
 
   /**
@@ -736,6 +833,7 @@ class PromptSession {
    * when the TUI cannot put an overlay there.
    */
   paint(lines: string[], width: number): string[] {
+    if (this.exBuffer !== null) return this.paintEx(lines);
     const painted = this.paintMarker(this.paintMarks(lines, width), width);
     const prompt = this.state.prompt;
     if (prompt === null) return this.paintLeap(painted, width);
@@ -743,6 +841,15 @@ class PromptSession {
       return this.paintLeap(this.paintQuery(painted, width, prompt), width);
     this.placeSearchBox();
     return this.paintLeap(painted, width);
+  }
+
+  /** Draw the EX command line over the bar's first text line. */
+  private paintEx(lines: string[]): string[] {
+    if (lines.length < 3) return lines;
+    const out = [...lines];
+    out[1] = this.styled(`:${this.exBuffer ?? ""}`, "accent");
+    for (let i = 2; i < out.length - 1; i++) out[i] = "";
+    return out;
   }
 
   /** Draw the open Leap session's labels over the bar's text lines. */

@@ -40,6 +40,7 @@ import {
   BLOCK_CURSOR_SHAPE,
   cursorShapeFor,
 } from "../src/cursor-shape.ts";
+import { parseEx } from "../src/ex.ts";
 import { mention, parseQuery } from "../src/file-picker.ts";
 import { subwordClassAt } from "../src/subword.ts";
 import { TARGETS_OBJECTS } from "../src/targets-objects.ts";
@@ -6555,6 +6556,8 @@ describe("vimify", () => {
           borderSync: options.borderSync,
           labelSync: options.labelSync,
           labelSide: options.labelSide,
+          externalEditor: options.externalEditor,
+          exCommand: options.exCommand,
           readClipboard: options.readClipboard ?? (async () => calls.clipboard),
           copy:
             options.copy ??
@@ -6920,6 +6923,26 @@ describe("vimify", () => {
       at.wrapped.handleInput("[");
       at.wrapped.handleInput(" ");
       assert.equal(at.text(), "\nalpha\n", "[<space> opens a line above");
+    });
+
+    test(":q quits an empty draft", () => {
+      const at = open({ exCommand: true });
+      at.leave();
+      at.wrapped.handleInput(":");
+      at.type("q");
+      at.wrapped.handleInput("\r");
+      assert.deepEqual(at.calls.left, [{ type: "quit", force: false }]);
+    });
+
+    test(":q refuses a non-empty draft without a force", () => {
+      const at = open({ exCommand: true });
+      at.type("draft");
+      at.leave();
+      at.wrapped.handleInput(":");
+      at.type("q");
+      at.wrapped.handleInput("\r");
+      assert.deepEqual(at.calls.left, []);
+      assert.match(at.calls.notified.join(" "), /use :q! to quit/u);
     });
 
     test("the force motion makes an operator characterwise and inclusive", async () => {
@@ -8724,6 +8747,20 @@ describe("vimify", () => {
       assert.throws(() =>
         readConfig({ vimify: { opts: { externalEditor: "yes" } } }),
       );
+    });
+  });
+
+  describe("minimal EX", () => {
+    test("parseEx maps w, wq, x to submit and q to quit", () => {
+      assert.equal(parseEx("w").action, "submit");
+      assert.equal(parseEx("wq").action, "submit");
+      assert.equal(parseEx("x").action, "submit");
+      assert.equal(parseEx("q").action, "quit");
+      assert.equal(parseEx("q!").action, "quit");
+      assert.equal(parseEx("q!").force, true);
+      assert.equal(parseEx("wq!").force, true);
+      assert.equal(parseEx("%s/foo/bar").action, "unsupported");
+      assert.equal(parseEx("").name, "");
     });
   });
 
