@@ -233,6 +233,7 @@ class Vimify {
         textwidth: this.config.textwidth,
         autowrap: this.config.autowrap,
         cursorShape: this.config.cursorShape,
+        changeWritesRegister: this.config.changeWritesRegister,
         readClipboard,
         copy: writeClipboard,
         notify: (text, level) => ctx.ui.notify(text, level),

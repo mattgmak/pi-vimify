@@ -1369,6 +1369,7 @@ export function compileConfig(settings: Settings): Config {
     targets: settings.opts.targets,
     externalEditor: settings.opts.externalEditor,
     exCommand: settings.opts.exCommand,
+    changeWritesRegister: settings.opts.changeWritesRegister,
     insertBorder: settings.opts.insertBorder,
     borderSync: settings.opts.borderSync,
     labelSync: settings.opts.labelSync,
