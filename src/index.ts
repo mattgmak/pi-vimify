@@ -159,6 +159,7 @@ import {
   transcriptScroll,
 } from "./rows.ts";
 import type { Leave, PromptEntry } from "./state.ts";
+import { setSubwordMotion } from "./subword.ts";
 import type { Pos } from "./text.ts";
 import type { OverlayMount } from "./view.ts";
 import { ReaderView } from "./view.ts";
@@ -224,6 +225,7 @@ class Vimify {
     // Other extensions decorate the editor in their own handler; take the
     // installed one, after them, and leave the slot as they left it.
     setTimeout(() => {
+      setSubwordMotion(this.config.subword);
       this.promptText = installPromptEntry(ctx.ui, () => this.requestOpen(), {
         keys: this.config.keys.prompt,
         shiftwidth: this.config.shiftwidth,

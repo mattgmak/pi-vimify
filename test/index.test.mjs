@@ -40,6 +40,7 @@ import {
   BLOCK_CURSOR_SHAPE,
   cursorShapeFor,
 } from "../src/cursor-shape.ts";
+import { subwordClassAt } from "../src/subword.ts";
 
 /**
  * Resolve one key against a compiled table, by the name it completes: a keymap
@@ -8598,6 +8599,28 @@ describe("vimify", () => {
 
     test("the option defaults off", () => {
       assert.equal(readConfig({}).cursorShape, false);
+    });
+  });
+
+  describe("subword motion", () => {
+    test("the option defaults off", () => {
+      assert.equal(readConfig({}).subword, false);
+    });
+
+    test("camelCase splits into its parts", () => {
+      const lines = ["myVarName"];
+      assert.equal(
+        wordForward(lines, { row: 0, col: 0 }, subwordClassAt).col,
+        2,
+      );
+      assert.equal(
+        wordForward(lines, { row: 0, col: 2 }, subwordClassAt).col,
+        5,
+      );
+    });
+
+    test("off keeps a run of letters as one word", () => {
+      assert.equal(wordForward(["myVarName"], { row: 0, col: 0 }).col, 8);
     });
   });
 

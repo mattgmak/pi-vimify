@@ -73,6 +73,9 @@ export const DEFAULT_SURROUND = true;
 /** Whether NORMAL binds Backspace to the Leap two-key jump. */
 export const DEFAULT_LEAP = true;
 
+/** Whether `w`, `b`, `e` and `ge` split subwords. */
+export const DEFAULT_SUBWORD = false;
+
 /** Whether `c` and `s` write the changed text to the unnamed register. */
 export const DEFAULT_CHANGE_WRITES_REGISTER = true;
 
@@ -725,6 +728,8 @@ export interface Config {
   readonly surround: boolean;
   /** Whether NORMAL binds Backspace to the Leap two-key jump. */
   readonly leap: boolean;
+  /** Whether `w`, `b`, `e` and `ge` split subwords. */
+  readonly subword: boolean;
   /** Whether `c` and `s` write the changed text to the unnamed register. */
   readonly changeWritesRegister: boolean;
   /** Columns Pi pads every transcript row with, from its `outputPad` setting. */
@@ -753,6 +758,7 @@ const OPTS = [
   "cursorShape",
   "surround",
   "leap",
+  "subword",
   "changeWritesRegister",
   "insertBorder",
 ] as const;
@@ -1101,6 +1107,8 @@ export interface Opts {
   readonly surround: boolean;
   /** Whether NORMAL binds Backspace to the Leap two-key jump. */
   readonly leap: boolean;
+  /** Whether `w`, `b`, `e` and `ge` split subwords. */
+  readonly subword: boolean;
   /** Whether `c` and `s` write the changed text to the unnamed register. */
   readonly changeWritesRegister: boolean;
   readonly insertBorder: InsertBorder;
@@ -1145,6 +1153,7 @@ export function readSettings(settings: unknown): Settings {
         cursorShape: DEFAULT_CURSOR_SHAPE,
         surround: DEFAULT_SURROUND,
         leap: DEFAULT_LEAP,
+        subword: DEFAULT_SUBWORD,
         changeWritesRegister: DEFAULT_CHANGE_WRITES_REGISTER,
         insertBorder: { ...DEFAULT_INSERT_BORDER },
       },
@@ -1191,6 +1200,7 @@ export function readSettings(settings: unknown): Settings {
       cursorShape: cursorShapeSetting(opts.cursorShape),
       surround: surroundSetting(opts.surround),
       leap: leapSetting(opts.leap),
+      subword: subwordSetting(opts.subword),
       changeWritesRegister: changeWritesRegisterSetting(
         opts.changeWritesRegister,
       ),
@@ -1258,6 +1268,7 @@ export function compileConfig(settings: Settings): Config {
     cursorShape: settings.opts.cursorShape,
     surround: settings.opts.surround,
     leap: settings.opts.leap,
+    subword: settings.opts.subword,
     insertBorder: settings.opts.insertBorder,
     keys: {
       transcript: compileKeys(settings.keys.transcript),
@@ -1397,6 +1408,17 @@ function leapSetting(value: unknown): boolean {
   if (typeof value !== "boolean") {
     throw new Error(
       `${SETTINGS_KEY}.opts.leap: ${JSON.stringify(value)} is not a boolean`,
+    );
+  }
+  return value;
+}
+
+/** `vimify.opts.subword`: whether `w`, `b`, `e` and `ge` split subwords. */
+function subwordSetting(value: unknown): boolean {
+  if (value === undefined) return DEFAULT_SUBWORD;
+  if (typeof value !== "boolean") {
+    throw new Error(
+      `${SETTINGS_KEY}.opts.subword: ${JSON.stringify(value)} is not a boolean`,
     );
   }
   return value;
