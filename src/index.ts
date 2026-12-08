@@ -139,6 +139,7 @@ import {
   READER_ENTRY,
   readReaderRecord,
 } from "./marks.ts";
+import { markerPaint } from "./mode-marker.ts";
 import {
   borderPaint,
   enterInsert,
@@ -236,6 +237,7 @@ class Vimify {
         style: themed(theme),
         borderTop,
         borderBottom,
+        promptMarker: this.config.promptMarker ? markerPaint(theme) : null,
         open: (target, tui) =>
           openTarget(target, {
             cwd: ctx.cwd,

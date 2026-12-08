@@ -61,6 +61,9 @@ export const DEFAULT_TEXTWIDTH = 79;
 /** Whether INSERT wraps at `textwidth` as it types, vim's `formatoptions` `t`. */
 export const DEFAULT_AUTOWRAP = false;
 
+/** Whether the composer shows the ` N `/` I `/` V `/` L ` mode marker. */
+export const DEFAULT_PROMPT_MARKER = false;
+
 /**
  * The prompt bar's border lines in INSERT mode, `vimify.opts.insertBorder`: the
  * palette's `thinkingMedium` colour above and below until one is set.
@@ -673,6 +676,8 @@ export interface Config {
   readonly textwidth: number;
   /** Whether INSERT wraps at `textwidth` as it types. */
   readonly autowrap: boolean;
+  /** Whether the composer draws the mode marker before its first line. */
+  readonly promptMarker: boolean;
   /** Columns Pi pads every transcript row with, from its `outputPad` setting. */
   readonly pad: number;
   /** The prompt bar's upper and lower border colours in INSERT mode. */
@@ -695,6 +700,7 @@ const OPTS = [
   "shiftwidth",
   "textwidth",
   "autowrap",
+  "promptMarker",
   "insertBorder",
 ] as const;
 
@@ -1033,6 +1039,7 @@ export interface Opts {
   readonly shiftwidth: number;
   readonly textwidth: number;
   readonly autowrap: boolean;
+  readonly promptMarker: boolean;
   readonly insertBorder: InsertBorder;
 }
 
@@ -1071,6 +1078,7 @@ export function readSettings(settings: unknown): Settings {
         shiftwidth: DEFAULT_SHIFTWIDTH,
         textwidth: DEFAULT_TEXTWIDTH,
         autowrap: DEFAULT_AUTOWRAP,
+        promptMarker: DEFAULT_PROMPT_MARKER,
         insertBorder: { ...DEFAULT_INSERT_BORDER },
       },
       keys: { transcript: { n: {}, x: {} }, prompt: { i: {}, n: {}, x: {} } },
@@ -1112,6 +1120,7 @@ export function readSettings(settings: unknown): Settings {
       shiftwidth: shiftwidthSetting(opts.shiftwidth),
       textwidth: textwidthSetting(opts.textwidth),
       autowrap: autowrapSetting(opts.autowrap),
+      promptMarker: promptMarkerSetting(opts.promptMarker),
       insertBorder: insertBorderSetting(opts.insertBorder),
     },
     keys: {
@@ -1172,6 +1181,7 @@ export function compileConfig(settings: Settings): Config {
     shiftwidth: settings.opts.shiftwidth,
     textwidth: settings.opts.textwidth,
     autowrap: settings.opts.autowrap,
+    promptMarker: settings.opts.promptMarker,
     insertBorder: settings.opts.insertBorder,
     keys: {
       transcript: compileKeys(settings.keys.transcript),
@@ -1273,6 +1283,17 @@ function autowrapSetting(value: unknown): boolean {
   if (typeof value !== "boolean") {
     throw new Error(
       `${SETTINGS_KEY}.opts.autowrap: ${JSON.stringify(value)} is not a boolean`,
+    );
+  }
+  return value;
+}
+
+/** `vimify.opts.promptMarker`: whether the composer draws the mode marker. */
+function promptMarkerSetting(value: unknown): boolean {
+  if (value === undefined) return DEFAULT_PROMPT_MARKER;
+  if (typeof value !== "boolean") {
+    throw new Error(
+      `${SETTINGS_KEY}.opts.promptMarker: ${JSON.stringify(value)} is not a boolean`,
     );
   }
   return value;

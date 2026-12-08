@@ -50,6 +50,7 @@ const resolveKeys = (keymap, pending, token, immediate = false) => {
 import { handleKey } from "../src/dispatch.ts";
 import vimify from "../src/index.ts";
 import { MarksFinder } from "../src/marks.ts";
+import { markerPaint, markerWidth, paintMarker } from "../src/mode-marker.ts";
 import {
   borderPaint,
   enterInsert,
@@ -8357,6 +8358,59 @@ describe("vimify", () => {
         else process.env.PI_CODING_AGENT_DIR = previous;
         rmSync(agentDir, { recursive: true, force: true });
       }
+    });
+  });
+
+  describe("prompt marker", () => {
+    const plain = (_mode, text) => text;
+
+    test("the marker takes four columns and shifts the first line right", () => {
+      assert.equal(markerWidth("normal", 80), 4);
+      assert.deepEqual(
+        paintMarker(["+----+", "text", "+----+"], 80, "normal", plain),
+        ["+----+", " N  text", "+----+"],
+      );
+    });
+
+    test("the marker yields to a bar too narrow for it", () => {
+      assert.equal(markerWidth("insert", 4), 0);
+      const lines = ["+--+", "ab", "+--+"];
+      assert.deepEqual(paintMarker(lines, 4, "insert", plain), lines);
+    });
+
+    test("a bar with no text line is left as it is", () => {
+      const lines = ["+----+", "+----+"];
+      assert.deepEqual(paintMarker(lines, 80, "visual", plain), lines);
+    });
+
+    test("every mode names a token the painter uses", () => {
+      const paint = markerPaint({
+        fg: (token, text) => `${token}:${text}`,
+      });
+      for (const mode of [
+        "normal",
+        "insert",
+        "replace",
+        "search",
+        "visual",
+        "visual-line",
+        "visual-block",
+      ]) {
+        assert.ok(markerWidth(mode, 80) > 0, `${mode} has no marker`);
+        assert.match(paint(mode, "x"), /^[A-Za-z]+:x$/u);
+      }
+    });
+
+    test("vimify.opts.promptMarker is off unless set", () => {
+      assert.equal(readConfig({}).promptMarker, false);
+      assert.equal(
+        readConfig({ vimify: { opts: { promptMarker: true } } }).promptMarker,
+        true,
+      );
+      assert.throws(
+        () => readConfig({ vimify: { opts: { promptMarker: "yes" } } }),
+        /promptMarker/,
+      );
     });
   });
 
