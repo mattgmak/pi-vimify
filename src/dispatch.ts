@@ -17,6 +17,14 @@ import {
 import type { Action, Keymap, Resolution } from "./config.ts";
 import { resolveKeys, typedChar } from "./config.ts";
 import { jumped } from "./jumplist.ts";
+import {
+  assignLabels,
+  findLeapLabel,
+  findLeapMatches,
+  type LeapTarget,
+  type LeapWaiting,
+  nextLeapPattern,
+} from "./leap.ts";
 import { markChar, markPos, setMark } from "./marks.ts";
 import { handleSearchKey } from "./search.ts";
 import {
@@ -214,6 +222,9 @@ export function handleKey(
   if (state.surround !== null) {
     return takeSurroundKey(state, effects, token, keymap);
   }
+  if (state.leap !== null) {
+    return takeLeapKey(state, effects, token, operate);
+  }
   if (state.operator !== null) {
     return handleOperatorKey(
       state,
@@ -266,10 +277,71 @@ export function handleKey(
   }
   const action = countedAction(definition.name, state.count !== null) as Action;
   const next = { ...state, pending: [], count: null };
+  if (action === "leap") return { ...next, leap: openLeap(next, null) };
   return (
     run?.(next, action, effects, state.count ?? undefined, styled) ??
     definition.run(next, action, effects, state.count ?? undefined, styled)
   );
+}
+
+/** Open a Leap session from `origin`, optionally driving `operator`. */
+function openLeap(state: State, operator: Action | null): LeapWaiting {
+  return { pattern: "", targets: [], operator, origin: state.cursor };
+}
+
+/**
+ * The next key of a Leap session: a label jumps, a printable character extends
+ * the pattern, Escape and any other key cancel it.
+ */
+function takeLeapKey(
+  state: State,
+  effects: ActionEffects,
+  token: string,
+  operate: OperatorApplier,
+): State {
+  const waiting = state.leap;
+  const bare: State = { ...state, leap: null };
+  if (token === "escape") return bare;
+  const target = findLeapLabel(waiting.targets, token);
+  if (target !== undefined)
+    return applyLeap(bare, effects, waiting, target, operate);
+  const char = typedChar(token);
+  if (char === null) return bare;
+  const pattern = nextLeapPattern(
+    waiting.pattern,
+    char,
+    state.lines,
+    state.cursor,
+  );
+  if (pattern === undefined) return bare;
+  const targets = assignLabels(
+    findLeapMatches(state.lines, state.cursor, pattern),
+  );
+  const next: LeapWaiting = { ...waiting, pattern, targets };
+  if (targets.length === 1)
+    return applyLeap(
+      { ...bare, leap: next },
+      effects,
+      next,
+      targets[0] as LeapTarget,
+      operate,
+    );
+  return { ...state, leap: next };
+}
+
+/** Jump to a label, or run the session's operator over [origin, target]. */
+function applyLeap(
+  state: State,
+  effects: ActionEffects,
+  waiting: LeapWaiting,
+  target: LeapTarget,
+  operate: OperatorApplier,
+): State {
+  const moved = move(state, target.pos);
+  if (waiting.operator === null || waiting.origin === null)
+    return { ...moved, leap: null };
+  const range = charRange(state.lines, waiting.origin, target.pos, true, true);
+  return operate({ ...moved, leap: null }, effects, waiting.operator, range);
 }
 
 /** An operator holds until its motion, object or second key arrives. */
@@ -364,6 +436,9 @@ function handleOperatorKey(
         pending: [],
       },
     };
+  }
+  if (action === "leap") {
+    return { ...clearOperator(moved), leap: openLeap(state, operator.action) };
   }
   const kind = CHAR_MOTIONS.get(action);
   if (kind !== undefined) {

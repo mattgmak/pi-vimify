@@ -49,6 +49,14 @@ const resolveKeys = (keymap, pending, token, immediate = false) => {
 
 import { handleKey } from "../src/dispatch.ts";
 import vimify from "../src/index.ts";
+import {
+  assignLabels,
+  findLeapLabel,
+  findLeapMatches,
+  LEAP_LABEL_KEYS,
+  leapPreviewAllowed,
+  nextLeapPattern,
+} from "../src/leap.ts";
 import { MarksFinder } from "../src/marks.ts";
 import { markerPaint, markerWidth, paintMarker } from "../src/mode-marker.ts";
 import {
@@ -8470,6 +8478,45 @@ describe("vimify", () => {
     test("a letter that names no pair adds nothing", () => {
       assert.equal(pairFor("q"), null);
       assert.equal(pairFor("b")[0], "(");
+    });
+  });
+
+  describe("leap", () => {
+    test("finds matches and assigns labels in order", () => {
+      const matches = findLeapMatches(["alpha beta"], { row: 0, col: 0 }, "b");
+      assert.equal(matches.length, 1);
+      assert.deepEqual(matches[0], { row: 0, col: 6 });
+      const labeled = assignLabels([
+        { row: 0, col: 0 },
+        { row: 0, col: 6 },
+      ]);
+      assert.equal(labeled[0].label, LEAP_LABEL_KEYS[0]);
+      assert.equal(labeled[1].label, LEAP_LABEL_KEYS[1]);
+      assert.equal(findLeapLabel(labeled, LEAP_LABEL_KEYS[1]).pos.col, 6);
+    });
+
+    test("the preview hides word-internal letters", () => {
+      assert.equal(leapPreviewAllowed("", "a", "l"), true);
+      assert.equal(leapPreviewAllowed("a", "l", "p"), false);
+    });
+
+    test("a two-key pattern extends, a wrong key ends it", () => {
+      assert.equal(
+        nextLeapPattern("", "b", ["alpha beta"], { row: 0, col: 0 }),
+        "b",
+      );
+      assert.equal(
+        nextLeapPattern("b", "x", ["alpha beta"], { row: 0, col: 0 }),
+        undefined,
+      );
+    });
+
+    test("config defaults leap on and validates the option", () => {
+      assert.equal(readConfig({}).leap, true);
+      assert.throws(
+        () => readConfig({ vimify: { opts: { leap: "yes" } } }),
+        /leap/,
+      );
     });
   });
 

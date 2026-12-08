@@ -13,7 +13,7 @@ import type { Theme, ThemeToken } from "@earendil-works/pi-coding-agent";
 import { visibleWidth } from "@earendil-works/pi-tui";
 
 import { runAction } from "./actions.ts";
-import { ESC, ESCAPE, GRAPHEMES } from "./cells.ts";
+import { ESC, ESCAPE, GRAPHEMES, cells as toCells } from "./cells.ts";
 import { readClipboard, writeClipboard } from "./clipboard.ts";
 import type { Action, Keymap, ModeOf } from "./config.ts";
 import {
@@ -27,6 +27,7 @@ import {
   typedChar,
 } from "./config.ts";
 import { handleKey, type ZoneRunner } from "./dispatch.ts";
+import { LEAP_PATTERN_LENGTH } from "./leap.ts";
 import { type MarkerPaint, paintMarker } from "./mode-marker.ts";
 import { autowrapLine, reflowLines } from "./reflow.ts";
 import { keepRegister, lastRegister } from "./register.ts";
@@ -617,11 +618,45 @@ class PromptSession {
   paint(lines: string[], width: number): string[] {
     const painted = this.paintMarker(this.paintMarks(lines, width), width);
     const prompt = this.state.prompt;
-    if (prompt === null) return painted;
+    if (prompt === null) return this.paintLeap(painted, width);
     if (this.searchOverlay === null)
-      return this.paintQuery(painted, width, prompt);
+      return this.paintLeap(this.paintQuery(painted, width, prompt), width);
     this.placeSearchBox();
-    return painted;
+    return this.paintLeap(painted, width);
+  }
+
+  /** Draw the open Leap session's labels over the bar's text lines. */
+  private paintLeap(lines: string[], width: number): string[] {
+    const leap = this.state.leap;
+    if (leap === null || leap.pattern.length < LEAP_PATTERN_LENGTH)
+      return lines;
+    const layout = this.editor.buildVisualLineMap?.(
+      this.editor.lastWidth ?? width,
+    );
+    if (layout === undefined) return lines;
+    const maxPadding = Math.max(0, Math.floor((width - 1) / 2));
+    const padding = Math.min(this.editor.getPaddingX?.() ?? 0, maxPadding);
+    const offset = this.editor.scrollOffset ?? 0;
+    const visible = this.editor.renderedVisibleLineCount ?? 0;
+    const out = [...lines];
+    for (let index = 0; index < visible; index++) {
+      const segment = layout[offset + index];
+      if (segment === undefined) continue;
+      const label = leap.targets.find((t) => t.pos.row === segment.logicalLine);
+      if (label === undefined) continue;
+      const line = out[index + 1];
+      if (line === undefined) continue;
+      const col = padding + label.pos.col - segment.startCol;
+      const all = toCells(line);
+      if (col < 0 || col >= all.length) continue;
+      all[col] = {
+        text: this.styled(label.label, "accent"),
+        units: 1,
+        width: 1,
+      };
+      out[index + 1] = all.map((cell) => cell.text).join("");
+    }
+    return out;
   }
 
   /** Draw the mode marker on the bar's first line when the option gives a paint. */

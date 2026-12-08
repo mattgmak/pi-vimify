@@ -67,6 +67,9 @@ export const DEFAULT_PROMPT_MARKER = false;
 /** Whether the prompt binds the surround keys `ys`, `ds`, `cs` and Visual `S`. */
 export const DEFAULT_SURROUND = true;
 
+/** Whether NORMAL binds Backspace to the Leap two-key jump. */
+export const DEFAULT_LEAP = true;
+
 /**
  * The prompt bar's border lines in INSERT mode, `vimify.opts.insertBorder`: the
  * palette's `thinkingMedium` colour above and below until one is set.
@@ -216,6 +219,7 @@ export const PROMPT_KEYS = {
   deleteCharBackward: ["X"],
   substitute: ["s"],
   substituteLine: ["S"],
+  leap: ["backspace"],
   changeToEnd: ["C"],
   deleteToEnd: ["D"],
   replaceChar: ["r"],
@@ -458,29 +462,29 @@ const SURROUND_KEYS: Bindings = {
   surroundChange: ["cs"],
 };
 
-/** A prompt selection with surround on: Visual `S` surrounds instead of substituting. */
-const PROMPT_SELECT_SURROUND_DEFAULTS: Bindings = {
-  ...PROMPT_SELECT_DEFAULTS,
-  ...SURROUND_KEYS,
-  substituteLine: [],
-  surroundVisual: ["S"],
-};
-
 /**
- * NORMAL's keys: Esc enters the transcript, leaving `ctrl+c` to interrupt the
- * running response.
+ * The prompt's defaults for NORMAL and a selection, with the optional
+ * surround and leap keys merged in when their options are on.
  */
-const PROMPT_NORMAL_DEFAULTS: Bindings = {
-  ...PROMPT_DEFAULTS,
-  cancel: [],
-  [TO_TRANSCRIPT]: ENTRY_KEYS.n,
-};
-
-/** NORMAL with surround on: the surround keys join the normal keys. */
-const PROMPT_NORMAL_SURROUND_DEFAULTS: Bindings = {
-  ...PROMPT_NORMAL_DEFAULTS,
-  ...SURROUND_KEYS,
-};
+function promptModeDefaults(
+  surround: boolean,
+  leap: boolean,
+): { readonly n: Bindings; readonly x: Bindings } {
+  const normal: Bindings = { ...PROMPT_DEFAULTS, cancel: [] };
+  const select: Bindings = { ...PROMPT_SELECT_DEFAULTS };
+  if (leap) {
+    (normal as Record<string, unknown>).leap = PROMPT_KEYS.leap;
+    (select as Record<string, unknown>).leap = PROMPT_KEYS.leap;
+  }
+  if (surround) {
+    Object.assign(normal as Record<string, unknown>, SURROUND_KEYS);
+    Object.assign(select as Record<string, unknown>, SURROUND_KEYS, {
+      substituteLine: [],
+      surroundVisual: ["S"],
+    });
+  }
+  return { n: { ...normal, [TO_TRANSCRIPT]: ENTRY_KEYS.n }, x: select };
+}
 
 /**
  * INSERT types, so it binds only the keys that leave it: `cancel`, which
@@ -498,17 +502,9 @@ const DEFAULTS: {
   transcript: { n: TRANSCRIPT_DEFAULTS, x: TRANSCRIPT_SELECT_DEFAULTS },
   prompt: {
     i: PROMPT_INSERT_DEFAULTS,
-    n: PROMPT_NORMAL_DEFAULTS,
-    x: PROMPT_SELECT_DEFAULTS,
+    ...promptModeDefaults(DEFAULT_SURROUND, DEFAULT_LEAP),
   },
 };
-
-/** The prompt's defaults with surround on, which compileEditorKeys picks instead. */
-const PROMPT_SURROUND_DEFAULTS = {
-  i: PROMPT_INSERT_DEFAULTS,
-  n: PROMPT_NORMAL_SURROUND_DEFAULTS,
-  x: PROMPT_SELECT_SURROUND_DEFAULTS,
-} as const;
 
 export interface Keymap extends Sequences<ActionDefinition> {
   /** Single-key sequences: `y` starts its operator without waiting for `yy`. */
@@ -716,6 +712,8 @@ export interface Config {
   readonly promptMarker: boolean;
   /** Whether the prompt binds the surround keys. */
   readonly surround: boolean;
+  /** Whether NORMAL binds Backspace to the Leap two-key jump. */
+  readonly leap: boolean;
   /** Columns Pi pads every transcript row with, from its `outputPad` setting. */
   readonly pad: number;
   /** The prompt bar's upper and lower border colours in INSERT mode. */
@@ -740,6 +738,7 @@ const OPTS = [
   "autowrap",
   "promptMarker",
   "surround",
+  "leap",
   "insertBorder",
 ] as const;
 
@@ -881,8 +880,9 @@ export function compileEditorKeys(
   tables: Partial<Readonly<Record<ModeOf<"prompt">, KeyTable>>> = {},
   keybindings: KeybindingsManager = getKeybindings(),
   surround = DEFAULT_SURROUND,
+  leap = DEFAULT_LEAP,
 ): Readonly<Record<ModeOf<"prompt">, Keymap>> {
-  const defaults = surround ? PROMPT_SURROUND_DEFAULTS : DEFAULTS.prompt;
+  const defaults = promptModeDefaults(surround, leap);
   return {
     i: compileMode("prompt", "i", tables.i, keybindings, defaults.i),
     n: compileMode("prompt", "n", tables.n, keybindings, defaults.n),
@@ -1084,6 +1084,8 @@ export interface Opts {
   readonly promptMarker: boolean;
   /** Whether the prompt binds the surround keys. */
   readonly surround: boolean;
+  /** Whether NORMAL binds Backspace to the Leap two-key jump. */
+  readonly leap: boolean;
   readonly insertBorder: InsertBorder;
 }
 
@@ -1124,6 +1126,7 @@ export function readSettings(settings: unknown): Settings {
         autowrap: DEFAULT_AUTOWRAP,
         promptMarker: DEFAULT_PROMPT_MARKER,
         surround: DEFAULT_SURROUND,
+        leap: DEFAULT_LEAP,
         insertBorder: { ...DEFAULT_INSERT_BORDER },
       },
       keys: { transcript: { n: {}, x: {} }, prompt: { i: {}, n: {}, x: {} } },
@@ -1167,6 +1170,7 @@ export function readSettings(settings: unknown): Settings {
       autowrap: autowrapSetting(opts.autowrap),
       promptMarker: promptMarkerSetting(opts.promptMarker),
       surround: surroundSetting(opts.surround),
+      leap: leapSetting(opts.leap),
       insertBorder: insertBorderSetting(opts.insertBorder),
     },
     keys: {
@@ -1229,6 +1233,7 @@ export function compileConfig(settings: Settings): Config {
     autowrap: settings.opts.autowrap,
     promptMarker: settings.opts.promptMarker,
     surround: settings.opts.surround,
+    leap: settings.opts.leap,
     insertBorder: settings.opts.insertBorder,
     keys: {
       transcript: compileKeys(settings.keys.transcript),
@@ -1236,6 +1241,7 @@ export function compileConfig(settings: Settings): Config {
         settings.keys.prompt,
         undefined,
         settings.opts.surround,
+        settings.opts.leap,
       ),
     },
   };
@@ -1356,6 +1362,17 @@ function surroundSetting(value: unknown): boolean {
   if (typeof value !== "boolean") {
     throw new Error(
       `${SETTINGS_KEY}.opts.surround: ${JSON.stringify(value)} is not a boolean`,
+    );
+  }
+  return value;
+}
+
+/** `vimify.opts.leap`: whether NORMAL binds Backspace to the Leap jump. */
+function leapSetting(value: unknown): boolean {
+  if (value === undefined) return DEFAULT_LEAP;
+  if (typeof value !== "boolean") {
+    throw new Error(
+      `${SETTINGS_KEY}.opts.leap: ${JSON.stringify(value)} is not a boolean`,
     );
   }
   return value;

@@ -8,6 +8,7 @@
 
 import { cells, GRAPHEMES, PRINTABLE_ASCII } from "./cells.ts";
 import { type Action, DEFAULT_SCROLLOFF } from "./config.ts";
+import type { LeapWaiting } from "./leap.ts";
 import type { SearchPrompt } from "./search.ts";
 import type { Bounds, CharMotion, Pos } from "./text.ts";
 import { clamp } from "./text.ts";
@@ -212,6 +213,8 @@ export interface State {
   readonly operatorKeys: readonly string[];
   /** A surround action waiting for its motion, target or character. */
   readonly surround: SurroundWaiting | null;
+  /** A live Leap session, or null when none is open. */
+  readonly leap: LeapWaiting | null;
   readonly charWaiting: CharWaiting | null;
   /** `r` waiting for its replacement character; the prompt editor's own. */
   readonly replaceWaiting: number | null;
@@ -334,6 +337,7 @@ export function createState(
     operator: null,
     operatorKeys: [],
     surround: null,
+    leap: null,
     charWaiting: null,
     replaceWaiting: null,
     charSearch: null,
@@ -437,6 +441,7 @@ export function clearOperator(state: State): State {
     charWaiting: null,
     replaceWaiting: null,
     surround: null,
+    leap: null,
     count: null,
   };
 }
