@@ -409,6 +409,7 @@ class PromptSession {
       displayMove: (state, action, count) =>
         this.displayMove(state, action, count),
       historyStep: (direction) => this.historyStep(direction),
+      changeWritesRegister: this.options.changeWritesRegister,
     };
     this.runner = promptRunner(hooks);
     this.operator = promptOperator(
@@ -1610,6 +1611,8 @@ interface PromptHooks {
   readonly shiftwidth: number;
   /** Columns `gq` and `gw` wrap prose to. */
   readonly textwidth: number;
+  /** Whether `c`, `C` and `x` store the text they remove. */
+  readonly changeWritesRegister: boolean;
   /** Take the editor back one change. */
   undo(): State;
   /** Put back the change the last undo took away. */
@@ -1659,6 +1662,26 @@ function rememberRows(
 }
 
 /** Remember a Visual selection before an edit replaces or removes it. */
+/** The actions `vimify.opts.changeWritesRegister` gates: vim's `c`, `C`, `x`. */
+const CHANGE_ACTIONS: ReadonlySet<Action> = new Set([
+  "change",
+  "changeToEnd",
+  "deleteChar",
+]);
+
+/**
+ * Whether `action` stores its text in the register. The black-hole register
+ * never writes, and `changeWritesRegister` off drops the change family.
+ */
+function registerWrites(
+  state: State,
+  action: Action,
+  changeWritesRegister: boolean,
+): boolean {
+  if (state.registerName === "_") return false;
+  return !CHANGE_ACTIONS.has(action) || changeWritesRegister;
+}
+
 function rememberSelection(state: State, effects: ActionEffects): State {
   const bounds = selectionBounds(state);
   if (bounds === null) return state;
@@ -1732,9 +1755,7 @@ function applyOperator(
   textwidth: number,
   changeWritesRegister: boolean,
 ): State {
-  const skipRegister =
-    state.registerName === "_" ||
-    (action === "change" && !changeWritesRegister);
+  const skipRegister = !registerWrites(state, action, changeWritesRegister);
   if (action === "yank") {
     if (skipRegister) return clearOperator(state);
     return range.linewise
@@ -1861,18 +1882,21 @@ function runEdit(
         ? deleteSelection(rememberSelection(state, effects))
         : clearOperator(state);
     case "change":
-      return isVisual(state)
-        ? changeSelection(rememberSelection(state, effects), hooks)
-        : clearOperator(state);
+      if (!isVisual(state)) return clearOperator(state);
+      return changeSelection(
+        registerWrites(state, action, hooks.changeWritesRegister)
+          ? rememberSelection(state, effects)
+          : state,
+        hooks,
+      );
     case "deleteChar": {
       if (isVisual(state))
         return deleteSelection(rememberSelection(state, effects));
       const end = targetAfter(state, count - 1);
-      return deleteChars(
-        rememberChars(state, effects, state.cursor, end),
-        state.cursor,
-        end,
-      );
+      const kept = registerWrites(state, action, hooks.changeWritesRegister)
+        ? rememberChars(state, effects, state.cursor, end)
+        : state;
+      return deleteChars(kept, state.cursor, end);
     }
     case "deleteCharBackward": {
       let at = state.cursor;
@@ -1925,15 +1949,16 @@ function runEdit(
         },
       };
     }
-    case "changeToEnd":
-      return changeChars(
-        rememberChars(state, effects, state.cursor, {
-          row: state.cursor.row,
-          col: lineLength(state, state.cursor.row),
-        }),
-        state.cursor,
-        { row: state.cursor.row, col: lineLength(state, state.cursor.row) },
-      );
+    case "changeToEnd": {
+      const end = {
+        row: state.cursor.row,
+        col: lineLength(state, state.cursor.row),
+      };
+      const kept = registerWrites(state, action, hooks.changeWritesRegister)
+        ? rememberChars(state, effects, state.cursor, end)
+        : state;
+      return changeChars(kept, state.cursor, end);
+    }
     case "deleteToEnd": {
       const end = {
         row: state.cursor.row,

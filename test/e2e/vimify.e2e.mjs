@@ -182,6 +182,37 @@ describe("editing", () => {
     );
   });
 
+  it("keeps x and C out of the register when the setting stays off", () => {
+    setPrompt(s(), "gamma");
+    s().send("0");
+    s().send("y", "i", "w"); // register: "gamma"
+    s().send("0", "x"); // delete "g": gated, so the register stays "gamma"
+    s().waitForText("amma");
+    s().send("0", "p");
+    sleep(300);
+    assert.equal(
+      text(s()),
+      "agammamma",
+      "x put a different text than the yank held",
+    );
+
+    setPrompt(s(), "delta echo");
+    s().send("0");
+    s().send("y", "i", "w"); // register: "delta"
+    s().send("w");
+    s().send("C"); // change to the line end: gated, register stays "delta"
+    s().send("Escape");
+    s().waitForMarker("N");
+    s().waitForText("delta ");
+    s().send("p");
+    sleep(300);
+    assert.equal(
+      text(s()),
+      "delta delta",
+      "C put a different text than the yank held",
+    );
+  });
+
   it("stops at subword starts when subword motion is on", () => {
     setPrompt(s(), "fooBarBaz");
     s().send("0");
