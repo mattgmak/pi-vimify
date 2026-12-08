@@ -225,6 +225,9 @@ export function handleKey(
   if (state.leap !== null) {
     return takeLeapKey(state, effects, token, operate);
   }
+  if (state.registerWaiting) {
+    return takeRegisterKey(state, token);
+  }
   if (state.operator !== null) {
     return handleOperatorKey(
       state,
@@ -278,6 +281,8 @@ export function handleKey(
   const action = countedAction(definition.name, state.count !== null) as Action;
   const next = { ...state, pending: [], count: null };
   if (action === "leap") return { ...next, leap: openLeap(next, null) };
+  if (action === "registerSelect")
+    return { ...next, registerWaiting: true, registerName: null };
   return (
     run?.(next, action, effects, state.count ?? undefined, styled) ??
     definition.run(next, action, effects, state.count ?? undefined, styled)
@@ -285,6 +290,17 @@ export function handleKey(
 }
 
 /** Open a Leap session from `origin`, optionally driving `operator`. */
+function takeRegisterKey(state: State, token: string): State {
+  if (token === "escape" || token === "<C-c>") return clearOperator(state);
+  const name = typedChar(token);
+  if (name === null) return clearOperator(state);
+  return clearOperator({
+    ...state,
+    registerWaiting: false,
+    registerName: name,
+  });
+}
+
 function openLeap(state: State, operator: Action | null): LeapWaiting {
   return { pattern: "", targets: [], operator, origin: state.cursor };
 }

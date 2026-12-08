@@ -48,6 +48,7 @@ const resolveKeys = (keymap, pending, token, immediate = false) => {
 };
 
 import { handleKey } from "../src/dispatch.ts";
+import { incrementNumber } from "../src/increment.ts";
 import vimify from "../src/index.ts";
 import {
   assignLabels,
@@ -59,7 +60,6 @@ import {
 } from "../src/leap.ts";
 import { MarksFinder } from "../src/marks.ts";
 import { markerPaint, markerWidth, paintMarker } from "../src/mode-marker.ts";
-import { incrementNumber } from "../src/increment.ts";
 import {
   borderPaint,
   enterInsert,
@@ -6539,6 +6539,7 @@ describe("vimify", () => {
           keys,
           shiftwidth: options.shiftwidth,
           textwidth: options.textwidth,
+          changeWritesRegister: options.changeWritesRegister,
           autowrap: options.autowrap,
           borderTop: options.borderTop,
           borderBottom: options.borderBottom,
@@ -6851,6 +6852,47 @@ describe("vimify", () => {
         at.calls.copied,
         ["alpha ", "beta", "delta "],
         "deletes, changes and yanks all reach the clipboard",
+      );
+    });
+
+    test("changeWritesRegister off keeps change out of the register", async () => {
+      const at = open({ changeWritesRegister: false });
+      at.type("alpha beta");
+      at.leave();
+      at.press("fileStart");
+      at.press("yank");
+      at.press("wordNext");
+      await tick();
+      at.press("change");
+      at.press("wordNext");
+      at.type("gamma");
+      at.leave();
+      await tick();
+      assert.deepEqual(
+        at.calls.copied,
+        ["alpha "],
+        "change does not write the register when the option is off",
+      );
+    });
+
+    test("the black-hole register discards yanked text", async () => {
+      const at = open();
+      at.type("alpha beta");
+      at.leave();
+      at.press("fileStart");
+      at.press("yank");
+      at.press("wordNext");
+      await tick();
+      assert.deepEqual(at.calls.copied, ["alpha "]);
+      at.press("registerSelect");
+      at.wrapped.handleInput("_");
+      at.press("yank");
+      at.press("wordNext");
+      await tick();
+      assert.deepEqual(
+        at.calls.copied,
+        ["alpha "],
+        "the black-hole register writes nothing",
       );
     });
 

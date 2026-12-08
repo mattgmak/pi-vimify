@@ -215,6 +215,10 @@ export interface State {
   readonly surround: SurroundWaiting | null;
   /** A live Leap session, or null when none is open. */
   readonly leap: LeapWaiting | null;
+  /** Whether the quote key waits for a register name. */
+  readonly registerWaiting: boolean;
+  /** The register name chosen for the pending operator, or null for unnamed. */
+  readonly registerName: string | null;
   readonly charWaiting: CharWaiting | null;
   /** `r` waiting for its replacement character; the prompt editor's own. */
   readonly replaceWaiting: number | null;
@@ -338,6 +342,8 @@ export function createState(
     operatorKeys: [],
     surround: null,
     leap: null,
+    registerWaiting: false,
+    registerName: null,
     charWaiting: null,
     replaceWaiting: null,
     charSearch: null,
@@ -442,6 +448,8 @@ export function clearOperator(state: State): State {
     replaceWaiting: null,
     surround: null,
     leap: null,
+    registerWaiting: false,
+    registerName: null,
     count: null,
   };
 }

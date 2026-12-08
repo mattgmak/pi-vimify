@@ -17,6 +17,7 @@ import { ESC, ESCAPE, GRAPHEMES, cells as toCells } from "./cells.ts";
 import { readClipboard, writeClipboard } from "./clipboard.ts";
 import type { Action, Keymap, ModeOf } from "./config.ts";
 import {
+  DEFAULT_CHANGE_WRITES_REGISTER,
   DEFAULT_SHIFTWIDTH,
   DEFAULT_TEXTWIDTH,
   KEY_OPTIONS,
@@ -102,6 +103,8 @@ export interface PromptOptions {
   readonly textwidth?: number;
   /** Whether INSERT wraps at `textwidth` as it types; `vimify.opts.autowrap`. */
   readonly autowrap?: boolean;
+  /** Whether `c` and `s` write the changed text to the unnamed register. */
+  readonly changeWritesRegister?: boolean;
   readonly readClipboard?: ClipboardReader;
   readonly copy?: (text: string) => Promise<void>;
   readonly notify?: (
@@ -317,6 +320,8 @@ class PromptSession {
       keys: options.keys,
       shiftwidth: options.shiftwidth ?? DEFAULT_SHIFTWIDTH,
       textwidth: options.textwidth ?? DEFAULT_TEXTWIDTH,
+      changeWritesRegister:
+        options.changeWritesRegister ?? DEFAULT_CHANGE_WRITES_REGISTER,
       autowrap: options.autowrap ?? false,
       readClipboard: options.readClipboard ?? readClipboard,
       copy: options.copy ?? writeClipboard,
@@ -349,6 +354,7 @@ class PromptSession {
     this.operator = promptOperator(
       this.options.shiftwidth,
       this.options.textwidth,
+      this.options.changeWritesRegister,
     );
   }
 
@@ -1460,13 +1466,22 @@ function promptRunner(hooks: PromptHooks): ZoneRunner {
 function promptOperator(
   shiftwidth: number,
   textwidth: number,
+  changeWritesRegister: boolean,
 ): OperatorApplier {
   return (state, effects, action, range) => {
     if (range === null) {
       effects.notify(nothingTo(action));
       return clearOperator(state);
     }
-    return applyOperator(state, effects, action, range, shiftwidth, textwidth);
+    return applyOperator(
+      state,
+      effects,
+      action,
+      range,
+      shiftwidth,
+      textwidth,
+      changeWritesRegister,
+    );
   };
 }
 
@@ -1478,14 +1493,21 @@ function applyOperator(
   range: OperatorRange,
   shiftwidth: number,
   textwidth: number,
+  changeWritesRegister: boolean,
 ): State {
+  const skipRegister =
+    state.registerName === "_" ||
+    (action === "change" && !changeWritesRegister);
   if (action === "yank") {
+    if (skipRegister) return clearOperator(state);
     return range.linewise
       ? copyRows(state, effects, range.start.row, range.end.row)
       : copyRange(state, effects, range.start, range.end);
   }
   if (action === "delete" || action === "change") {
-    const kept = keepRange(state, effects, range);
+    const kept = skipRegister
+      ? clearOperator(state)
+      : keepRange(state, effects, range);
     if (action === "delete") {
       return range.linewise
         ? deleteRows(kept, range.start.row, range.end.row)

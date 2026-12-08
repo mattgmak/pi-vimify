@@ -70,6 +70,9 @@ export const DEFAULT_SURROUND = true;
 /** Whether NORMAL binds Backspace to the Leap two-key jump. */
 export const DEFAULT_LEAP = true;
 
+/** Whether `c` and `s` write the changed text to the unnamed register. */
+export const DEFAULT_CHANGE_WRITES_REGISTER = true;
+
 /**
  * The prompt bar's border lines in INSERT mode, `vimify.opts.insertBorder`: the
  * palette's `thinkingMedium` colour above and below until one is set.
@@ -238,6 +241,7 @@ export const PROMPT_KEYS = {
   changeNewer: ["g,"],
   increment: ["ctrl+a"],
   decrement: ["ctrl+x"],
+  registerSelect: ['"'],
 } as const satisfies Record<string, readonly string[]>;
 
 /**
@@ -716,6 +720,8 @@ export interface Config {
   readonly surround: boolean;
   /** Whether NORMAL binds Backspace to the Leap two-key jump. */
   readonly leap: boolean;
+  /** Whether `c` and `s` write the changed text to the unnamed register. */
+  readonly changeWritesRegister: boolean;
   /** Columns Pi pads every transcript row with, from its `outputPad` setting. */
   readonly pad: number;
   /** The prompt bar's upper and lower border colours in INSERT mode. */
@@ -741,6 +747,7 @@ const OPTS = [
   "promptMarker",
   "surround",
   "leap",
+  "changeWritesRegister",
   "insertBorder",
 ] as const;
 
@@ -1088,6 +1095,8 @@ export interface Opts {
   readonly surround: boolean;
   /** Whether NORMAL binds Backspace to the Leap two-key jump. */
   readonly leap: boolean;
+  /** Whether `c` and `s` write the changed text to the unnamed register. */
+  readonly changeWritesRegister: boolean;
   readonly insertBorder: InsertBorder;
 }
 
@@ -1129,6 +1138,7 @@ export function readSettings(settings: unknown): Settings {
         promptMarker: DEFAULT_PROMPT_MARKER,
         surround: DEFAULT_SURROUND,
         leap: DEFAULT_LEAP,
+        changeWritesRegister: DEFAULT_CHANGE_WRITES_REGISTER,
         insertBorder: { ...DEFAULT_INSERT_BORDER },
       },
       keys: { transcript: { n: {}, x: {} }, prompt: { i: {}, n: {}, x: {} } },
@@ -1173,6 +1183,9 @@ export function readSettings(settings: unknown): Settings {
       promptMarker: promptMarkerSetting(opts.promptMarker),
       surround: surroundSetting(opts.surround),
       leap: leapSetting(opts.leap),
+      changeWritesRegister: changeWritesRegisterSetting(
+        opts.changeWritesRegister,
+      ),
       insertBorder: insertBorderSetting(opts.insertBorder),
     },
     keys: {
@@ -1375,6 +1388,17 @@ function leapSetting(value: unknown): boolean {
   if (typeof value !== "boolean") {
     throw new Error(
       `${SETTINGS_KEY}.opts.leap: ${JSON.stringify(value)} is not a boolean`,
+    );
+  }
+  return value;
+}
+
+/** `vimify.opts.changeWritesRegister`: whether `c` and `s` write the register. */
+function changeWritesRegisterSetting(value: unknown): boolean {
+  if (value === undefined) return DEFAULT_CHANGE_WRITES_REGISTER;
+  if (typeof value !== "boolean") {
+    throw new Error(
+      `${SETTINGS_KEY}.opts.changeWritesRegister: ${JSON.stringify(value)} is not a boolean`,
     );
   }
   return value;
