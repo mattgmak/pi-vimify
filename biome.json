@@ -10,6 +10,23 @@
   },
   "overrides": [
     {
+      "includes": ["src/vim-pos.ts", "src/vim-objects.ts", "src/targets.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noNonNullAssertion": "off",
+            "useImportType": "off",
+            "useConst": "off"
+          },
+          "complexity": { "useOptionalChain": "off" },
+          "suspicious": {
+            "noShadowRestrictedNames": "off",
+            "noAssignInExpressions": "off"
+          }
+        }
+      }
+    },
+    {
       "includes": ["src/**"],
       "linter": { "rules": { "nursery": { "noFloatingPromises": "error" } } }
     },

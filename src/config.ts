@@ -76,6 +76,9 @@ export const DEFAULT_LEAP = true;
 /** Whether `w`, `b`, `e` and `ge` split subwords. */
 export const DEFAULT_SUBWORD = false;
 
+/** Whether the prompt binds the targets.vim text objects. */
+export const DEFAULT_TARGETS = false;
+
 /** Whether `c` and `s` write the changed text to the unnamed register. */
 export const DEFAULT_CHANGE_WRITES_REGISTER = true;
 
@@ -730,6 +733,8 @@ export interface Config {
   readonly leap: boolean;
   /** Whether `w`, `b`, `e` and `ge` split subwords. */
   readonly subword: boolean;
+  /** Whether the prompt binds the targets.vim text objects. */
+  readonly targets: boolean;
   /** Whether `c` and `s` write the changed text to the unnamed register. */
   readonly changeWritesRegister: boolean;
   /** Columns Pi pads every transcript row with, from its `outputPad` setting. */
@@ -759,6 +764,7 @@ const OPTS = [
   "surround",
   "leap",
   "subword",
+  "targets",
   "changeWritesRegister",
   "insertBorder",
 ] as const;
@@ -1109,6 +1115,8 @@ export interface Opts {
   readonly leap: boolean;
   /** Whether `w`, `b`, `e` and `ge` split subwords. */
   readonly subword: boolean;
+  /** Whether the prompt binds the targets.vim text objects. */
+  readonly targets: boolean;
   /** Whether `c` and `s` write the changed text to the unnamed register. */
   readonly changeWritesRegister: boolean;
   readonly insertBorder: InsertBorder;
@@ -1154,6 +1162,7 @@ export function readSettings(settings: unknown): Settings {
         surround: DEFAULT_SURROUND,
         leap: DEFAULT_LEAP,
         subword: DEFAULT_SUBWORD,
+        targets: DEFAULT_TARGETS,
         changeWritesRegister: DEFAULT_CHANGE_WRITES_REGISTER,
         insertBorder: { ...DEFAULT_INSERT_BORDER },
       },
@@ -1201,6 +1210,7 @@ export function readSettings(settings: unknown): Settings {
       surround: surroundSetting(opts.surround),
       leap: leapSetting(opts.leap),
       subword: subwordSetting(opts.subword),
+      targets: targetsSetting(opts.targets),
       changeWritesRegister: changeWritesRegisterSetting(
         opts.changeWritesRegister,
       ),
@@ -1269,6 +1279,7 @@ export function compileConfig(settings: Settings): Config {
     surround: settings.opts.surround,
     leap: settings.opts.leap,
     subword: settings.opts.subword,
+    targets: settings.opts.targets,
     insertBorder: settings.opts.insertBorder,
     keys: {
       transcript: compileKeys(settings.keys.transcript),
@@ -1419,6 +1430,17 @@ function subwordSetting(value: unknown): boolean {
   if (typeof value !== "boolean") {
     throw new Error(
       `${SETTINGS_KEY}.opts.subword: ${JSON.stringify(value)} is not a boolean`,
+    );
+  }
+  return value;
+}
+
+/** `vimify.opts.targets`: whether the prompt binds the targets.vim objects. */
+function targetsSetting(value: unknown): boolean {
+  if (value === undefined) return DEFAULT_TARGETS;
+  if (typeof value !== "boolean") {
+    throw new Error(
+      `${SETTINGS_KEY}.opts.targets: ${JSON.stringify(value)} is not a boolean`,
     );
   }
   return value;
