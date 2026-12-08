@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.0](https://github.com/Bekaboo/pi-vimify/compare/pi-vimify-v0.4.0...pi-vimify-v0.5.0) (2026-12-08)
+
+
+### Features
+
+* **config:** add `closeInsertAfter` action on `a` ([493ad04](https://github.com/Bekaboo/pi-vimify/commit/493ad0495826e13d647134827a36a6fb9f5b543e))
+
 ## [0.4.0](https://github.com/Bekaboo/pi-vimify/compare/pi-vimify-v0.3.0...pi-vimify-v0.4.0) (2026-12-07)
 
 
