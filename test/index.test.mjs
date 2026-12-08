@@ -59,6 +59,7 @@ import {
 } from "../src/leap.ts";
 import { MarksFinder } from "../src/marks.ts";
 import { markerPaint, markerWidth, paintMarker } from "../src/mode-marker.ts";
+import { incrementNumber } from "../src/increment.ts";
 import {
   borderPaint,
   enterInsert,
@@ -8517,6 +8518,23 @@ describe("vimify", () => {
         () => readConfig({ vimify: { opts: { leap: "yes" } } }),
         /leap/,
       );
+    });
+  });
+
+  describe("increment", () => {
+    test("adds to the number at the cursor and lands on its last digit", () => {
+      const result = incrementNumber("count = 41", 0, 1n);
+      assert.equal(result.line, "count = 42");
+      assert.equal(result.cursorCol, 9);
+    });
+
+    test("subtracts and keeps hex case and width", () => {
+      const result = incrementNumber("0x00FF", 0, -1n);
+      assert.equal(result.line, "0x00FE");
+    });
+
+    test("returns null when the line holds no number", () => {
+      assert.equal(incrementNumber("hello", 0, 1n), null);
     });
   });
 

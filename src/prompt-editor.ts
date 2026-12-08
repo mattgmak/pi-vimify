@@ -27,6 +27,7 @@ import {
   typedChar,
 } from "./config.ts";
 import { handleKey, type ZoneRunner } from "./dispatch.ts";
+import { incrementNumber } from "./increment.ts";
 import { LEAP_PATTERN_LENGTH } from "./leap.ts";
 import { type MarkerPaint, paintMarker } from "./mode-marker.ts";
 import { autowrapLine, reflowLines } from "./reflow.ts";
@@ -1736,6 +1737,10 @@ function runEdit(
       return hooks.changeJump(state, -1, count);
     case "changeNewer":
       return hooks.changeJump(state, 1, count);
+    case "increment":
+      return applyIncrement(state, count, 1n);
+    case "decrement":
+      return applyIncrement(state, count, -1n);
     case "cancel":
       return isVisual(state)
         ? leaveVisual(state)
@@ -1880,6 +1885,19 @@ function deleteBlock(state: State, bounds: Bounds): State {
 }
 
 /** Toggle the character under the cursor and step right, as `~` does. */
+/** Add `delta` to the number at the cursor, or leave the state alone. */
+function applyIncrement(state: State, count: number, delta: bigint): State {
+  const line = state.lines[state.cursor.row] ?? "";
+  const result = incrementNumber(line, state.cursor.col, delta * BigInt(count));
+  if (result === null) return state;
+  const lines = [...state.lines];
+  lines[state.cursor.row] = result.line;
+  return place(state, lines, {
+    row: state.cursor.row,
+    col: result.cursorCol,
+  });
+}
+
 function toggleChar(state: State, count: number): State {
   const lines = [...state.lines];
   let { row, col } = state.cursor;

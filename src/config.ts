@@ -236,6 +236,8 @@ export const PROMPT_KEYS = {
   repeatChange: ["."],
   changeOlder: ["g;"],
   changeNewer: ["g,"],
+  increment: ["ctrl+a"],
+  decrement: ["ctrl+x"],
 } as const satisfies Record<string, readonly string[]>;
 
 /**
