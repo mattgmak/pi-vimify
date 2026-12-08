@@ -337,8 +337,6 @@ class PromptSession {
   private lastChange: string[] | null = null;
   private replaying = false;
   private suppressRecord = false;
-  /** True while re-injecting a deferred `Ctrl-X`. Skips the chord check. */
-  private replayingCtrlX = false;
   /** Timer that ends a `Ctrl-X` chord. Undefined when no chord is open. */
   private ctrlXTimer: ReturnType<typeof setTimeout> | undefined;
   private blockInsert: {
@@ -787,19 +785,14 @@ class PromptSession {
    */
   private takeCtrlXChord(tokens: string[]): boolean {
     const token = tokens[0];
-    if (token === undefined || this.replayingCtrlX) return false;
+    if (token === undefined) return false;
     const external = this.options.externalEditor;
     const picker = this.options.filePicker;
     if (this.ctrlXTimer === undefined) {
       if (token !== "ctrl+x" || (external !== true && !picker)) return false;
       this.ctrlXTimer = setTimeout(() => {
         this.ctrlXTimer = undefined;
-        this.replayingCtrlX = true;
-        try {
-          this.handleInput("\x18");
-        } finally {
-          this.replayingCtrlX = false;
-        }
+        this.runDecrement();
       }, CTRL_X_TIMEOUT_MS);
       return true;
     }
@@ -813,13 +806,28 @@ class PromptSession {
       void this.openFilePicker();
       return true;
     }
-    this.replayingCtrlX = true;
-    try {
-      this.handleInput("\x18");
-    } finally {
-      this.replayingCtrlX = false;
-    }
-    return false;
+    this.runDecrement();
+    // A repeat `Ctrl-X` only decrements. Any other key still runs its own action.
+    return token === "ctrl+x";
+  }
+
+  /** Apply the decrement action once, without re-entering the `Ctrl-X` chord. */
+  private runDecrement(): void {
+    const before = this.editor.getText();
+    const next = handleKey(
+      this.state,
+      this.effects,
+      "ctrl+x",
+      promptKeymap(this.options.keys, this.state.mode),
+      [],
+      { run: this.runner, operate: this.operator },
+    );
+    if (!this.replaying) this.pendingRecord.push("ctrl+x");
+    this.state = next;
+    this.writeState(next);
+    this.noteChange(before);
+    // A timer has no Pi render cycle, so ask for the repaint that shows the edit.
+    this.redraw();
   }
 
   /** Invoke Pi's external editor action on the wrapped editor, when present. */
