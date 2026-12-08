@@ -893,20 +893,24 @@ class PromptSession {
     for (let index = 0; index < visible; index++) {
       const segment = layout[offset + index];
       if (segment === undefined) continue;
-      const label = leap.targets.find((t) => t.pos.row === segment.logicalLine);
-      if (label === undefined) continue;
-      const line = out[index + 1];
+      const labels = leap.targets.filter(
+        (target) => target.pos.row === segment.logicalLine,
+      );
+      if (labels.length === 0) continue;
+      let line = out[index + 1];
       if (line === undefined) continue;
       // Only the marker's row shifts its text right; the rest keep the padding.
       const start = index === 0 ? padding + markerCols : padding;
-      const col = start + label.pos.col - segment.startCol;
-      const painted = replaceCell(
-        line,
-        col,
-        this.styled(label.label, "accent"),
-      );
-      if (painted === undefined) continue;
-      out[index + 1] = painted;
+      for (const label of labels) {
+        const col = start + label.pos.col - segment.startCol;
+        const painted = replaceCell(
+          line,
+          col,
+          this.styled(label.label, "accent"),
+        );
+        if (painted !== undefined) line = painted;
+      }
+      out[index + 1] = line;
     }
     return out;
   }

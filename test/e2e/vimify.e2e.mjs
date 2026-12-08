@@ -336,10 +336,10 @@ describe("leap", () => {
     s().waitForCursor({ line: 0, col: 0 });
     s().send("BSpace");
     s().type("ba");
-    // The bar paints the label over the match before any jump key arrives.
+    // The bar paints every label over the matches before any jump key arrives.
     s().waitUntil(
-      () => s().capture().includes("foo sar baz"),
-      "the leap label on the match",
+      () => s().capture().includes("foo sar daz"),
+      "the leap labels on the matches",
     );
     s().send("s");
     s().waitForCursor({ line: 0, col: 4 });
