@@ -48,7 +48,8 @@ export function stopAll() {
  * Start one pi session and wait until its prompt bar draws.
  *
  * @param name - tmux session name, unique per run.
- * @param options - `opts` for the vimify settings, plus extra env.
+ * @param options - `opts` for the vimify settings, plus extra env. `stub:
+ *   false` loads vimify alone, so the run shows a plain install.
  */
 export function launch(name, options = {}) {
   const dir = mkdtempSync(join(tmpdir(), `pi-vimify-e2e-${name}-`));
@@ -73,11 +74,14 @@ export function launch(name, options = {}) {
   const exports = Object.entries(env)
     .map(([key, value]) => `${key}='${value}'`)
     .join(" ");
+  const extensions =
+    options.stub === false
+      ? [`-e '${VIMIFY}'`]
+      : [`-e '${EDITOR_FACTORY}'`, `-e '${VIMIFY}'`];
   const command = [
     `env ${exports}`,
     "pi",
-    `-e '${EDITOR_FACTORY}'`,
-    `-e '${VIMIFY}'`,
+    ...extensions,
     "--no-session",
     "--no-mcp",
     "--no-skills",

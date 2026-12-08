@@ -9,6 +9,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import {
+  barLines,
   barMarker,
   barWord,
   killServer,
@@ -20,10 +21,10 @@ import {
 const sessions = new Map();
 
 /** Start a group's session once, on first use. */
-function session(name, opts) {
+function session(name, opts, options = {}) {
   let opened = sessions.get(name);
   if (opened === undefined) {
-    opened = launch(name, { opts });
+    opened = launch(name, { opts, ...options });
     sessions.set(name, opened);
   }
   return opened;
@@ -86,6 +87,20 @@ function setPrompt(s, value) {
 function text(s) {
   return s.state()?.text ?? "";
 }
+
+describe("install over the prompt Pi builds", () => {
+  const s = () => session("install", { promptMarker: true }, { stub: false });
+
+  it("wraps Pi's own editor when no custom editor fills the slot", () => {
+    assert.equal(barMarker(s().capture()), "I");
+    s().type("hello");
+    s().send("Escape");
+    s().waitForMarker("N");
+    s().send("x");
+    s().waitUntil(() => barLines(s().capture()).join(" ").includes("hell"));
+    assert.ok(barLines(s().capture()).join(" ").includes("hell"));
+  });
+});
 
 describe("prompt marker, escape path and increment", () => {
   const s = () =>

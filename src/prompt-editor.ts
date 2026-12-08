@@ -9,7 +9,11 @@
  * operator.
  */
 
-import type { Theme, ThemeToken } from "@earendil-works/pi-coding-agent";
+import {
+  CustomEditor,
+  type Theme,
+  type ThemeToken,
+} from "@earendil-works/pi-coding-agent";
 import { visibleWidth } from "@earendil-works/pi-tui";
 
 import { runAction } from "./actions.ts";
@@ -2631,6 +2635,10 @@ export function pasteIntoPrompt(text: string, after: boolean, count = 1): void {
   promptEditor?.paste(text, after, count);
 }
 
+/** Pi's own prompt editor, used when no other extension fills the slot. */
+const PI_EDITOR = (...args: unknown[]): unknown =>
+  new CustomEditor(...(args as ConstructorParameters<typeof CustomEditor>));
+
 /**
  * Wrap the prompt editor so a `toTranscript` key enters the reader.
  *
@@ -2659,9 +2667,16 @@ export function installPromptEntry(
   const previous = getEditorComponent.call(ui) as
     | ((...args: unknown[]) => EditorLike | undefined)
     | undefined;
-  if (typeof previous !== "function" || OURS in previous) return undefined;
+  if (previous !== undefined) {
+    if (typeof previous !== "function" || OURS in previous) return undefined;
+  }
+  // An empty slot means no other extension built an editor, so wrap Pi's own.
+  // Pi copies its text, appearance and handlers onto whatever the slot builds.
+  const base = (previous ?? PI_EDITOR) as (
+    ...args: unknown[]
+  ) => EditorLike | undefined;
   const factory = (...args: unknown[]): EditorLike | undefined => {
-    const editor = previous(...args);
+    const editor = base(...args);
     if (editor === undefined || typeof editor.handleInput !== "function") {
       return editor;
     }
