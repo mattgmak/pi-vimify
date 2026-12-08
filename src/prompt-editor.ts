@@ -2100,6 +2100,24 @@ function runEdit(
         hooks,
       );
     }
+    case "surroundVisual": {
+      const bounds = selectionBounds(state);
+      if (bounds === null) return leaveVisual(state);
+      return {
+        ...state,
+        surround: {
+          action: "visual",
+          count,
+          range: {
+            start: bounds.start,
+            end: bounds.end,
+            linewise: bounds.linewise,
+          },
+          target: null,
+          pending: [],
+        },
+      };
+    }
     case "changeToEnd":
       return changeChars(
         rememberChars(state, effects, state.cursor, {

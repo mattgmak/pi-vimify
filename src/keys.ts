@@ -181,6 +181,10 @@ export const PROMPT_ACTIONS = [
   "changeNewer",
   "submit",
   "followUp",
+  "surroundAdd",
+  "surroundDelete",
+  "surroundChange",
+  "surroundVisual",
 ] as const;
 
 /** Everything the reader can do. */

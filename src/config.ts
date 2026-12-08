@@ -832,24 +832,57 @@ export function compileKeys(
 }
 
 /**
+ * The surround keys, merged over the prompt's defaults when `surround` is on.
+ * Visual `S` replaces `substituteLine` there.
+ */
+const SURROUND_KEYS: DefaultKeys = {
+  surroundAdd: ["ys"],
+  surroundDelete: ["ds"],
+  surroundChange: ["cs"],
+};
+
+/** The prompt's defaults with surround on: `S` surrounds instead of substituting. */
+const PROMPT_SURROUND_DEFAULTS: {
+  readonly [Z in "prompt"]: Readonly<
+    Record<ModeOf<"prompt">, DefaultKeys>
+  >;
+} = {
+  prompt: {
+    i: DEFAULT_KEYS.prompt.i,
+    n: { ...DEFAULT_KEYS.prompt.n, ...SURROUND_KEYS },
+    x: {
+      ...DEFAULT_KEYS.prompt.x,
+      ...SURROUND_KEYS,
+      S: "surroundVisual",
+    },
+  },
+};
+
+/**
  * Compile the prompt editor's key tables: the actions for the prompt, its
  * editing keys, and the text objects they take as ranges.
  *
  * @param tables - `vimify.keys.prompt`: each mode maps a key spec to the action
  *   or text object it runs, over that mode's defaults.
  * @param keybindings - Pi's keybindings, which the search prompt edits, submits
- *   and aborts by; defaults to the bindings Pi installed for this session.
+ *   and aborts by. Defaults to the bindings Pi installed for this session.
+ * @param surround - Whether the prompt binds the surround keys, from
+ *   `vimify.opts.surround`.
  * @throws Error naming the offending property: unknown name, invalid key, two
  *   names on one sequence, or a count digit in a text object's key.
  */
 export function compileEditorKeys(
   tables: Partial<Readonly<Record<ModeOf<"prompt">, KeyTable>>> = {},
   keybindings: KeybindingsManager = getKeybindings(),
+  surround = DEFAULT_OPTS.surround,
 ): Readonly<Record<ModeOf<"prompt">, Keymap>> {
+  const defaults = surround
+    ? PROMPT_SURROUND_DEFAULTS.prompt
+    : DEFAULT_KEYS.prompt;
   return {
-    i: compileMode("prompt", "i", tables.i, DEFAULT_KEYS.prompt.i, keybindings),
-    n: compileMode("prompt", "n", tables.n, DEFAULT_KEYS.prompt.n, keybindings),
-    x: compileMode("prompt", "x", tables.x, DEFAULT_KEYS.prompt.x, keybindings),
+    i: compileMode("prompt", "i", tables.i, defaults.i, keybindings),
+    n: compileMode("prompt", "n", tables.n, defaults.n, keybindings),
+    x: compileMode("prompt", "x", tables.x, defaults.x, keybindings),
   };
 }
 
@@ -1041,6 +1074,8 @@ export interface Opts {
   readonly smartcase: boolean;
   /** Whether the composer shows the ` N `/` I `/` V `/` L ` mode marker. */
   readonly promptMarker: boolean;
+  /** Whether the prompt binds the surround keys. */
+  readonly surround: boolean;
   /**
    * The prompt bar's border lines in INSERT mode; they start as the palette's
    * `thinkingMedium` colour above and below.
@@ -1061,6 +1096,7 @@ export const DEFAULT_OPTS: Opts = {
   smartindent: false,
   smartcase: true,
   promptMarker: false,
+  surround: true,
   insertBorder: { top: "thinkingMedium", bottom: "thinkingMedium" },
 };
 
@@ -1178,11 +1214,16 @@ export function compileConfig(settings: Settings): Config {
     smartindent: settings.opts.smartindent,
     smartcase: settings.opts.smartcase,
     promptMarker: settings.opts.promptMarker,
+    surround: settings.opts.surround,
     cursor: settings.opts.cursor,
     insertBorder: settings.opts.insertBorder,
     keys: {
       transcript: compileKeys(settings.keys.transcript),
-      prompt: compileEditorKeys(settings.keys.prompt),
+      prompt: compileEditorKeys(
+        settings.keys.prompt,
+        undefined,
+        settings.opts.surround,
+      ),
     },
   };
 }
@@ -1269,6 +1310,7 @@ function optsSetting(value: unknown): Opts {
     smartindent: booleanSetting("smartindent", opts.smartindent),
     smartcase: booleanSetting("smartcase", opts.smartcase),
     promptMarker: booleanSetting("promptMarker", opts.promptMarker),
+    surround: booleanSetting("surround", opts.surround),
     cursor: cursorSetting(raw.cursor),
     insertBorder: insertBorderSetting(raw.insertBorder),
   };
@@ -1299,7 +1341,12 @@ function countSetting(
  * @throws Error naming the option when the value is anything else.
  */
 function booleanSetting(
-  name: "autowrap" | "smartindent" | "smartcase" | "promptMarker",
+  name:
+    | "autowrap"
+    | "smartindent"
+    | "smartcase"
+    | "promptMarker"
+    | "surround",
   value: unknown,
 ): boolean {
   if (typeof value !== "boolean") {

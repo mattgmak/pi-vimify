@@ -42,6 +42,21 @@ interface CharWaiting {
   readonly count: number;
 }
 
+/**
+ * A surround action waiting for what comes next: its motion, its target
+ * character, or the character that names the new pair.
+ */
+export interface SurroundWaiting {
+  readonly action: "add" | "delete" | "change" | "visual";
+  readonly count: number;
+  /** The motion range to wrap, once chosen. */
+  readonly range: OperatorRange | null;
+  /** The target character typed for a change, once chosen. */
+  readonly target: string | null;
+  /** Keys of a text object's sequence typed so far. */
+  readonly pending: readonly string[];
+}
+
 /** A place remembered with `m<char>`: the cell it named and the message it is in. */
 export interface Mark {
   readonly pos: Pos;
@@ -199,6 +214,8 @@ export interface State {
   readonly operator: Operator | null;
   /** Keys held back while a longer motion after the operator is still possible. */
   readonly operatorKeys: readonly string[];
+  /** A surround action waiting for its motion, target or character. */
+  readonly surround: SurroundWaiting | null;
   readonly charWaiting: CharWaiting | null;
   /** `r` waiting for its replacement character; the prompt editor's own. */
   readonly replaceWaiting: number | null;
@@ -326,6 +343,7 @@ export function createState(
     pending: [],
     operator: null,
     operatorKeys: [],
+    surround: null,
     charWaiting: null,
     replaceWaiting: null,
     charSearch: null,
@@ -433,6 +451,7 @@ export function clearOperator(state: State): State {
     objectKeys: [],
     charWaiting: null,
     replaceWaiting: null,
+    surround: null,
     count: null,
   };
 }
