@@ -8698,6 +8698,20 @@ describe("vimify", () => {
     });
   });
 
+  describe("external editor chord", () => {
+    test("the option defaults off and accepts a boolean", () => {
+      assert.equal(readConfig({}).externalEditor, false);
+      assert.equal(
+        readConfig({ vimify: { opts: { externalEditor: true } } })
+          .externalEditor,
+        true,
+      );
+      assert.throws(() =>
+        readConfig({ vimify: { opts: { externalEditor: "yes" } } }),
+      );
+    });
+  });
+
   describe("soft wraps", () => {
     /**
      * A reader on rows joined by `breaks`, as the chat rendered them, with the

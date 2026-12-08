@@ -246,6 +246,7 @@ class Vimify {
         borderSync: this.config.borderSync,
         labelSync: this.config.labelSync,
         labelSide: this.config.labelSide,
+        externalEditor: this.config.externalEditor,
         open: (target, tui) =>
           openTarget(target, {
             cwd: ctx.cwd,

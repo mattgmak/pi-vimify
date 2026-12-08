@@ -99,6 +99,9 @@ const dataFor = (
   token: string,
 ): string => (tokens.length === 1 ? data : token);
 
+/** How long `Ctrl-X` waits for `Ctrl-E` before it runs as decrement. */
+const CTRL_X_TIMEOUT_MS = 300;
+
 /** The system clipboard, or the register when there is none to read. */
 type ClipboardReader = () => Promise<string | null | undefined>;
 
@@ -149,12 +152,22 @@ export interface PromptOptions {
   readonly labelSync?: Partial<Record<Mode, SurfaceSync>>;
   /** Side of the bar the label draws on. Defaults to the left. */
   readonly labelSide?: LabelSide;
+  /**
+   * Enables the NORMAL `Ctrl-X Ctrl-E` chord that opens Pi's external editor.
+   * Off by default, so `Ctrl-X` stays a plain decrement.
+   */
+  readonly externalEditor?: boolean;
 }
 
 /** Where a caret sits in a prompt: the row, and the cell within that row. */
 interface PromptCursor {
   readonly line: number;
   readonly col: number;
+}
+
+/** Pi's editor action handlers, used to invoke the external editor. */
+interface EditorActions {
+  actionHandlers?: Map<string, () => void | Promise<void>>;
 }
 
 interface EditorLike {
@@ -306,6 +319,10 @@ class PromptSession {
   private lastChange: string[] | null = null;
   private replaying = false;
   private suppressRecord = false;
+  /** True while re-injecting a deferred `Ctrl-X`. Skips the chord check. */
+  private replayingCtrlX = false;
+  /** Timer that ends a `Ctrl-X` chord. Undefined when no chord is open. */
+  private ctrlXTimer: ReturnType<typeof setTimeout> | undefined;
   private blockInsert: {
     readonly targets: ReadonlyArray<{
       readonly row: number;
@@ -612,6 +629,7 @@ class PromptSession {
   private inputNormal(data: string): void {
     this.syncFromEditor();
     const tokens = normalizeKey(data, KEY_OPTIONS);
+    if (this.takeCtrlXChord(tokens, data)) return;
     for (const token of tokens) {
       if (!this.replaying)
         this.pendingRecord.push(dataFor(tokens, data, token));
@@ -652,6 +670,48 @@ class PromptSession {
     this.syncSearchBox();
   }
 
+  /**
+   * Handle a `Ctrl-X` chord: `Ctrl-X Ctrl-E` opens the external editor.
+   *
+   * @returns True when the chord consumed the input.
+   */
+  private takeCtrlXChord(tokens: string[]): boolean {
+    const token = tokens[0];
+    if (token === undefined || this.replayingCtrlX) return false;
+    const external = this.options.externalEditor;
+    if (this.ctrlXTimer === undefined) {
+      if (token !== "ctrl+x" || external !== true) return false;
+      this.ctrlXTimer = setTimeout(() => {
+        this.ctrlXTimer = undefined;
+        this.replayingCtrlX = true;
+        try {
+          this.handleInput("\x18");
+        } finally {
+          this.replayingCtrlX = false;
+        }
+      }, CTRL_X_TIMEOUT_MS);
+      return true;
+    }
+    clearTimeout(this.ctrlXTimer);
+    this.ctrlXTimer = undefined;
+    if (token === "ctrl+e" && external === true) {
+      this.openExternalEditor();
+      return true;
+    }
+    this.replayingCtrlX = true;
+    try {
+      this.handleInput("\x18");
+    } finally {
+      this.replayingCtrlX = false;
+    }
+    return false;
+  }
+
+  /** Invoke Pi's external editor action on the wrapped editor, when present. */
+  private openExternalEditor(): void {
+    const handlers = (this.editor as unknown as EditorActions).actionHandlers;
+    void handlers?.get("app.editor.external")?.();
+  }
   /**
    * Paint what NORMAL shows over Pi's own rendered prompt: the matches of the
    * last search and the cells a Visual selection covers. A query being typed

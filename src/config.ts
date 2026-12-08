@@ -80,6 +80,9 @@ export const DEFAULT_SUBWORD = false;
 /** Whether the prompt binds the targets.vim text objects. */
 export const DEFAULT_TARGETS = false;
 
+/** Whether NORMAL `Ctrl-X Ctrl-E` opens Pi's external editor. */
+export const DEFAULT_EXTERNAL_EDITOR = false;
+
 /** Whether `c` and `s` write the changed text to the unnamed register. */
 export const DEFAULT_CHANGE_WRITES_REGISTER = true;
 
@@ -781,6 +784,8 @@ export interface Config {
   readonly subword: boolean;
   /** Whether the prompt binds the targets.vim text objects. */
   readonly targets: boolean;
+  /** Whether NORMAL `Ctrl-X Ctrl-E` opens Pi's external editor. */
+  readonly externalEditor: boolean;
   /** Whether `c` and `s` write the changed text to the unnamed register. */
   readonly changeWritesRegister: boolean;
   /** Columns Pi pads every transcript row with, from its `outputPad` setting. */
@@ -817,6 +822,7 @@ const OPTS = [
   "leap",
   "subword",
   "targets",
+  "externalEditor",
   "changeWritesRegister",
   "insertBorder",
   "borderSync",
@@ -1180,6 +1186,8 @@ export interface Opts {
   readonly subword: boolean;
   /** Whether the prompt binds the targets.vim text objects. */
   readonly targets: boolean;
+  /** Whether NORMAL `Ctrl-X Ctrl-E` opens Pi's external editor. */
+  readonly externalEditor: boolean;
   /** Whether `c` and `s` write the changed text to the unnamed register. */
   readonly changeWritesRegister: boolean;
   readonly insertBorder: InsertBorder;
@@ -1226,6 +1234,7 @@ export function readSettings(settings: unknown): Settings {
         leap: DEFAULT_LEAP,
         subword: DEFAULT_SUBWORD,
         targets: DEFAULT_TARGETS,
+        externalEditor: DEFAULT_EXTERNAL_EDITOR,
         changeWritesRegister: DEFAULT_CHANGE_WRITES_REGISTER,
         insertBorder: { ...DEFAULT_INSERT_BORDER },
         borderSync: { ...DEFAULT_BORDER_SYNC },
@@ -1277,6 +1286,7 @@ export function readSettings(settings: unknown): Settings {
       leap: leapSetting(opts.leap),
       subword: subwordSetting(opts.subword),
       targets: targetsSetting(opts.targets),
+      externalEditor: externalEditorSetting(opts.externalEditor),
       changeWritesRegister: changeWritesRegisterSetting(
         opts.changeWritesRegister,
       ),
@@ -1349,6 +1359,7 @@ export function compileConfig(settings: Settings): Config {
     leap: settings.opts.leap,
     subword: settings.opts.subword,
     targets: settings.opts.targets,
+    externalEditor: settings.opts.externalEditor,
     insertBorder: settings.opts.insertBorder,
     borderSync: settings.opts.borderSync,
     labelSync: settings.opts.labelSync,
@@ -1514,6 +1525,17 @@ function targetsSetting(value: unknown): boolean {
   if (typeof value !== "boolean") {
     throw new Error(
       `${SETTINGS_KEY}.opts.targets: ${JSON.stringify(value)} is not a boolean`,
+    );
+  }
+  return value;
+}
+
+/** `vimify.opts.externalEditor`: whether `Ctrl-X Ctrl-E` opens the editor. */
+function externalEditorSetting(value: unknown): boolean {
+  if (value === undefined) return DEFAULT_EXTERNAL_EDITOR;
+  if (typeof value !== "boolean") {
+    throw new Error(
+      `${SETTINGS_KEY}.opts.externalEditor: ${JSON.stringify(value)} is not a boolean`,
     );
   }
   return value;
