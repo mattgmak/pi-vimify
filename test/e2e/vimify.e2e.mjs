@@ -180,6 +180,36 @@ describe("editing", () => {
     assert.equal(text(s()), '"hello" world');
   });
 
+  it("wraps a word in quotes with ys", () => {
+    setPrompt(s(), "hello world");
+    s().send("0");
+    s().send("y", "s", "i", "w", '"');
+    s().waitForText('"hello" world');
+    s().send("Escape");
+    s().waitForMarker("N");
+    assert.equal(text(s()), '"hello" world');
+  });
+
+  it("changes a quote pair with cs", () => {
+    setPrompt(s(), '"hello" world');
+    s().send("0");
+    s().send("c", "s", '"', "'");
+    s().waitForText("'hello' world");
+    s().send("Escape");
+    s().waitForMarker("N");
+    assert.equal(text(s()), "'hello' world");
+  });
+
+  it("deletes a quote pair with ds", () => {
+    setPrompt(s(), '"hello" world');
+    s().send("0");
+    s().send("d", "s", '"');
+    s().waitForText("hello world");
+    s().send("Escape");
+    s().waitForMarker("N");
+    assert.equal(text(s()), "hello world");
+  });
+
   it("keeps the register empty when a change does not write it", () => {
     setPrompt(s(), "one two");
     s().send("0");

@@ -169,11 +169,14 @@ const OPERATOR_ACTIONS: ReadonlySet<Action> = new Set<Action>([
   "outdentLine",
 ]);
 
-/** The surround actions, which wait for their motion, target or character. */
-const SURROUND_ACTIONS: ReadonlySet<Action> = new Set<Action>([
-  "surroundAdd",
-  "surroundDelete",
-  "surroundChange",
+/** The surround actions, and the step each one waits for after its key. */
+const SURROUND_KINDS: ReadonlyMap<Action, SurroundWaiting["action"]> = new Map<
+  Action,
+  SurroundWaiting["action"]
+>([
+  ["surroundAdd", "add"],
+  ["surroundDelete", "delete"],
+  ["surroundChange", "change"],
 ]);
 
 /** A zone's own runner: the prompt editor's editing keys. */
@@ -441,11 +444,12 @@ function handleOperatorKey(
     operatorKeys: [],
     count: null,
   };
-  if (SURROUND_ACTIONS.has(action)) {
+  const surroundKind = SURROUND_KINDS.get(action);
+  if (surroundKind !== undefined) {
     return {
       ...clearOperator(moved),
       surround: {
-        action,
+        action: surroundKind,
         count: times,
         range: null,
         target: null,
@@ -680,17 +684,14 @@ function takeSurroundKey(
   const bare: State = { ...state, surround: null };
   if (token === "escape") return bare;
   if (waiting.action === "add" && waiting.range === null) {
-    const found = surroundMotionRange(state, token, keymap, waiting);
-    if (found === "pending")
-      return {
-        ...state,
-        surround: {
-          ...waiting,
-          pending: resolveKeys(keymap, [], token).pending,
-        },
-      };
-    if (found === null) return bare;
-    return { ...state, surround: { ...waiting, range: found, pending: [] } };
+    const motion = surroundMotionRange(state, token, keymap, waiting);
+    if (motion.status === "pending")
+      return { ...state, surround: { ...waiting, pending: motion.pending } };
+    if (motion.status === "none") return bare;
+    return {
+      ...state,
+      surround: { ...waiting, range: motion.range, pending: [] },
+    };
   }
   const char = typedChar(token);
   if (char === null) return bare;
@@ -732,39 +733,52 @@ function applySurround(
   return waiting.action === "visual" ? leaveVisual(next) : next;
 }
 
+/** Where a surround add stands after one key: still waiting, a range, or nothing. */
+type SurroundMotion =
+  | { readonly status: "pending"; readonly pending: readonly string[] }
+  | { readonly status: "range"; readonly range: OperatorRange }
+  | { readonly status: "none" };
+
 /**
- * The range a surround add takes from a motion, object, or `s` for the row.
- * Returns "pending" while an object's sequence is still incomplete.
+ * The range a surround add takes from a motion, object, or `s` for the row,
+ * the keys still pending, or nothing.
  */
 function surroundMotionRange(
   state: State,
   token: string,
   keymap: Keymap,
   waiting: SurroundWaiting,
-): OperatorRange | "pending" | null {
+): SurroundMotion {
   const object = resolveObjectKeys(keymap, waiting.pending, token);
   if (object.action !== undefined) {
     const spec = object.action.select(state, waiting.count);
     return spec === null
-      ? null
-      : { start: spec.start, end: spec.end, linewise: spec.linewise };
+      ? { status: "none" }
+      : {
+          status: "range",
+          range: { start: spec.start, end: spec.end, linewise: spec.linewise },
+        };
   }
-  if (object.pending.length > 0) return "pending";
+  if (object.pending.length > 0)
+    return { status: "pending", pending: object.pending };
   const resolution = resolveKeys(keymap, [], token);
-  if (resolution.action === undefined) return null;
+  if (resolution.action === undefined) return { status: "none" };
   const action = resolution.action.name as Action;
   if (action === "substitute" || action === "substituteLine") {
     const line = lineAt(state.lines, state.breaks, state.cursor.row);
     const start = firstNonBlank(state, line.start);
     return {
-      start,
-      end: { row: state.cursor.row, col: Math.max(0, line.length - 1) },
-      linewise: false,
+      status: "range",
+      range: {
+        start,
+        end: { row: state.cursor.row, col: Math.max(0, line.length - 1) },
+        linewise: false,
+      },
     };
   }
-  if (!MOTIONS.has(action)) return null;
+  if (!MOTIONS.has(action)) return { status: "none" };
   const target = motionTarget(state, action, waiting.count);
-  if (target === null) return null;
+  if (target === null) return { status: "none" };
   const range = charRange(
     state.lines,
     state.cursor,
@@ -772,7 +786,9 @@ function surroundMotionRange(
     true,
     FORWARD_MOTIONS.has(action),
   );
-  return range === null ? null : { ...range, linewise: false };
+  return range === null
+    ? { status: "none" }
+    : { status: "range", range: { ...range, linewise: false } };
 }
 
 /** `;` and `,` under an operator: cover through the character the last search found. */

@@ -447,6 +447,16 @@ const OBJECTS: ReadonlyMap<string, ObjectDefinition> = new Map(
   ),
 );
 
+/**
+ * The surround keys, merged over the prompt's NORMAL table when `surround` is
+ * on. `S` on a selection replaces `substituteLine` there.
+ */
+const SURROUND_KEYS: Bindings = {
+  surroundAdd: ["ys"],
+  surroundDelete: ["ds"],
+  surroundChange: ["cs"],
+};
+
 /** Vim's own actions, by name, with the zones their keys may live in. */
 const ACTIONS: ReadonlyMap<string, ActionDefinition> = new Map([
   [
@@ -462,13 +472,16 @@ const ACTIONS: ReadonlyMap<string, ActionDefinition> = new Map([
   ...[
     ...Object.keys(READER_KEYS),
     ...Object.keys(PROMPT_KEYS),
+    ...Object.keys(SURROUND_KEYS),
     "surroundVisual",
   ].map((name): [string, ActionDefinition] => [
     name,
     {
       name,
       zones:
-        name in PROMPT_KEYS || name === "surroundVisual"
+        name in PROMPT_KEYS ||
+        name in SURROUND_KEYS ||
+        name === "surroundVisual"
           ? ["prompt"]
           : READER_ONLY.has(name)
             ? ["reader"]
@@ -516,16 +529,6 @@ const PROMPT_SELECT_DEFAULTS: Bindings = {
   ...PROMPT_DEFAULTS,
   cancel: ["escape", "ctrl+c"],
   interrupt: [],
-};
-
-/**
- * The surround keys, merged over the prompt's defaults when `surround` is on.
- * Visual `S` replaces `substituteLine` there.
- */
-const SURROUND_KEYS: Bindings = {
-  surroundAdd: ["ys"],
-  surroundDelete: ["ds"],
-  surroundChange: ["cs"],
 };
 
 /**
