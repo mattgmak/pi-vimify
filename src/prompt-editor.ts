@@ -120,6 +120,8 @@ export interface PromptOptions {
   readonly cursorShape?: boolean;
   /** Whether `c` and `s` write the changed text to the unnamed register. */
   readonly changeWritesRegister?: boolean;
+  /** Active theme, for bar fragments that carry their own colour. */
+  readonly theme?: Theme;
   readonly readClipboard?: ClipboardReader;
   readonly copy?: (text: string) => Promise<void>;
   readonly notify?: (
@@ -841,6 +843,11 @@ class PromptSession {
       return this.paintLeap(this.paintQuery(painted, width, prompt), width);
     this.placeSearchBox();
     return this.paintLeap(painted, width);
+  }
+
+  /** Colour a bar fragment with a theme token, or leave it plain without one. */
+  private styled(text: string, token: ThemeToken): string {
+    return this.options.theme?.fg(token, text) ?? text;
   }
 
   /** Draw the EX command line over the bar's first text line. */

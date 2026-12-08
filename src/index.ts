@@ -238,6 +238,7 @@ class Vimify {
         notify: (text, level) => ctx.ui.notify(text, level),
         interrupt: () => ctx.abort(),
         leave: (request) => this.leaveFromPrompt(ctx, request),
+        theme,
         style: themed(theme),
         borderTop,
         borderBottom,
