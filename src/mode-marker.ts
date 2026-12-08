@@ -9,6 +9,7 @@
 import type { Theme, ThemeToken } from "@earendil-works/pi-coding-agent";
 import { sliceByColumn, visibleWidth } from "@earendil-works/pi-tui";
 
+import type { LabelSide, SurfaceSync } from "./config.ts";
 import type { Mode } from "./state.ts";
 
 /** The letter each mode's marker draws, padded to three columns. */
@@ -40,10 +41,21 @@ export type MarkerPaint = (mode: Mode, text: string) => string;
  * The marker painter for a theme.
  *
  * @param theme - Active theme.
+ * @param labelSync - Per-mode label policy. Defaults paint every mode's marker.
  * @returns A painter that colours each mode's marker.
  */
-export function markerPaint(theme: Theme): MarkerPaint {
-  return (mode, text) => theme.fg(TOKEN[mode], text);
+export function markerPaint(
+  theme: Theme,
+  labelSync?: Partial<Record<Mode, SurfaceSync>>,
+): MarkerPaint {
+  return (mode, text) =>
+    theme.fg(labelToken(mode, labelSync?.[mode] ?? "mode"), text);
+}
+
+/** The token a label policy paints with. */
+export function labelToken(mode: Mode, policy: SurfaceSync): ThemeToken {
+  if (policy === "thinking") return "thinkingMedium";
+  return TOKEN[mode];
 }
 
 /**
@@ -72,10 +84,14 @@ export function shiftLine(
   width: number,
   mode: Mode,
   paint: MarkerPaint,
+  side: LabelSide = "left",
 ): string {
   const taken = markerWidth(mode, width);
   if (taken === 0) return line;
   const marker = `${paint(mode, MARKER[mode])} `;
+  if (side === "right") {
+    return sliceByColumn(line, 0, width - taken) + marker;
+  }
   return marker + sliceByColumn(line, 0, width - taken);
 }
 
@@ -94,9 +110,10 @@ export function paintMarker(
   width: number,
   mode: Mode,
   paint: MarkerPaint,
+  side: LabelSide = "left",
 ): string[] {
   if (lines.length < 3 || markerWidth(mode, width) === 0) return lines;
   const out = lines.slice();
-  out[1] = shiftLine(lines[1] ?? "", width, mode, paint);
+  out[1] = shiftLine(lines[1] ?? "", width, mode, paint, side);
   return out;
 }

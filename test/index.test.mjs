@@ -6550,6 +6550,10 @@ describe("vimify", () => {
           autowrap: options.autowrap,
           borderTop: options.borderTop,
           borderBottom: options.borderBottom,
+          promptMarker: options.promptMarker,
+          borderSync: options.borderSync,
+          labelSync: options.labelSync,
+          labelSide: options.labelSide,
           readClipboard: options.readClipboard ?? (async () => calls.clipboard),
           copy:
             options.copy ??
@@ -8651,6 +8655,46 @@ describe("vimify", () => {
         end: { row: 0, col: 6 },
         linewise: false,
       });
+    });
+  });
+
+  describe("border and label paint policy", () => {
+    test("the defaults keep INSERT/REPLACE borders and left label", () => {
+      const config = readConfig({});
+      assert.equal(config.borderSync.insert, "thinking");
+      assert.equal(config.borderSync.normal, "host");
+      assert.equal(config.labelSync.normal, "mode");
+      assert.equal(config.labelSide, "left");
+    });
+
+    test("borderSync rejects an unknown mode and value", () => {
+      assert.throws(() =>
+        readConfig({ vimify: { opts: { borderSync: { foo: "mode" } } } }),
+      );
+      assert.throws(() =>
+        readConfig({ vimify: { opts: { borderSync: { normal: "pink" } } } }),
+      );
+    });
+
+    test("labelSide accepts left or right only", () => {
+      assert.equal(
+        readConfig({ vimify: { opts: { labelSide: "right" } } }).labelSide,
+        "right",
+      );
+      assert.throws(() =>
+        readConfig({ vimify: { opts: { labelSide: "middle" } } }),
+      );
+    });
+
+    test("a right-side label draws after the text", () => {
+      const painted = paintMarker(
+        ["+----+", "text", "+----+"],
+        80,
+        "insert",
+        (_mode, text) => text,
+        "right",
+      );
+      assert.match(painted[1] ?? "", /I\s*$/u);
     });
   });
 

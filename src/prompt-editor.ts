@@ -15,7 +15,13 @@ import { visibleWidth } from "@earendil-works/pi-tui";
 import { runAction } from "./actions.ts";
 import { ESC, ESCAPE, GRAPHEMES, cells as toCells } from "./cells.ts";
 import { readClipboard, writeClipboard } from "./clipboard.ts";
-import type { Action, Keymap, ModeOf } from "./config.ts";
+import type {
+  Action,
+  Keymap,
+  LabelSide,
+  ModeOf,
+  SurfaceSync,
+} from "./config.ts";
 import {
   DEFAULT_CHANGE_WRITES_REGISTER,
   DEFAULT_CURSOR_SHAPE,
@@ -61,6 +67,7 @@ import {
 import type {
   ActionEffects,
   Leave,
+  Mode,
   OpenTarget,
   OperatorApplier,
   OperatorRange,
@@ -136,6 +143,12 @@ export interface PromptOptions {
    * Pi's own rendering.
    */
   readonly promptMarker?: MarkerPaint | null;
+  /** Per-mode border paint policy. Defaults keep INSERT/REPLACE only. */
+  readonly borderSync?: Partial<Record<Mode, SurfaceSync>>;
+  /** Per-mode label paint policy. Defaults paint every mode's marker. */
+  readonly labelSync?: Partial<Record<Mode, SurfaceSync>>;
+  /** Side of the bar the label draws on. Defaults to the left. */
+  readonly labelSide?: LabelSide;
 }
 
 /** Where a caret sits in a prompt: the row, and the cell within that row. */
@@ -425,12 +438,19 @@ class PromptSession {
     return this.editor.getText();
   }
 
-  /** The paint for one border line while INSERT or REPLACE types, else null. */
+  /** The paint for one border line in the current mode's policy, else null. */
   borderPaint(side: "top" | "bottom"): ((text: string) => string) | null {
-    if (this.state.mode !== "insert" && this.state.mode !== "replace") {
-      return null;
+    const mode = this.state.mode;
+    const policy =
+      this.options.borderSync?.[mode] ??
+      (mode === "insert" || mode === "replace" ? "thinking" : "host");
+    if (policy === "host") return null;
+    if (policy === "thinking") {
+      return this.options[side === "top" ? "borderTop" : "borderBottom"];
     }
-    return this.options[side === "top" ? "borderTop" : "borderBottom"];
+    const paint = this.options.promptMarker;
+    if (paint === undefined || paint === null) return null;
+    return (text) => paint(mode, text);
   }
 
   /** Whether INSERT's keymap gives this key `cancel`, which leaves for NORMAL. */
@@ -682,11 +702,20 @@ class PromptSession {
     return out;
   }
 
-  /** Draw the mode marker on the bar's first line when the option gives a paint. */
+  /** Draw the mode marker when the label policy paints the current mode. */
   private paintMarker(lines: string[], width: number): string[] {
+    const mode = this.state.mode;
+    const policy = this.options.labelSync?.[mode] ?? "mode";
+    if (policy === "host") return lines;
     const paint = this.options.promptMarker;
     if (paint === null) return lines;
-    return paintMarker(lines, width, this.state.mode, paint);
+    return paintMarker(
+      lines,
+      width,
+      mode,
+      paint,
+      this.options.labelSide ?? "left",
+    );
   }
 
   /** Paint the search matches and, in a Visual mode, the selected cells. */

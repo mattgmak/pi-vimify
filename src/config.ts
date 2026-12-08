@@ -103,6 +103,43 @@ export interface InsertBorder {
   readonly bottom: string;
 }
 
+/** Where a surface gets its colour: Pi's own, the mode's, or the thinking colour. */
+export type SurfaceSync = "host" | "mode" | "thinking";
+
+/** The side of the bar a label draws on. */
+export type LabelSide = "left" | "right";
+
+/** The border paint policy for each mode, `vimify.opts.borderSync`. */
+export type BorderSyncMap = Partial<Record<Mode, SurfaceSync>>;
+
+/** The label paint policy for each mode, `vimify.opts.labelSync`. */
+export type LabelSyncMap = Partial<Record<Mode, SurfaceSync>>;
+
+/** The default border policy: only INSERT and REPLACE paint, in the thinking colour. */
+export const DEFAULT_BORDER_SYNC: Record<Mode, SurfaceSync> = {
+  normal: "host",
+  insert: "thinking",
+  replace: "thinking",
+  search: "host",
+  visual: "host",
+  "visual-line": "host",
+  "visual-block": "host",
+};
+
+/** The default label policy: every mode paints its marker in the mode colour. */
+export const DEFAULT_LABEL_SYNC: Record<Mode, SurfaceSync> = {
+  normal: "mode",
+  insert: "mode",
+  replace: "mode",
+  search: "mode",
+  visual: "mode",
+  "visual-line": "mode",
+  "visual-block": "mode",
+};
+
+/** The default label side. */
+export const DEFAULT_LABEL_SIDE: LabelSide = "left";
+
 /**
  * Vim's keys, plus the terminal's own arrows, home/end and page keys. The names
  * in `vimify.keys` are this object's keys, and the prompt editor dispatches
@@ -750,6 +787,12 @@ export interface Config {
   readonly pad: number;
   /** The prompt bar's upper and lower border colours in INSERT mode. */
   readonly insertBorder: InsertBorder;
+  /** Per-mode border paint policy, `vimify.opts.borderSync`. */
+  readonly borderSync: Record<Mode, SurfaceSync>;
+  /** Per-mode label paint policy, `vimify.opts.labelSync`. */
+  readonly labelSync: Record<Mode, SurfaceSync>;
+  /** Side of the bar the mode label draws on. */
+  readonly labelSide: LabelSide;
   /** Keys each zone and mode dispatches: the transcript reader and the prompt editor. */
   readonly keys: ZoneKeymaps;
 }
@@ -776,6 +819,9 @@ const OPTS = [
   "targets",
   "changeWritesRegister",
   "insertBorder",
+  "borderSync",
+  "labelSync",
+  "labelSide",
 ] as const;
 
 /** One character the user can see: a single grapheme that is not a control character. */
@@ -1182,6 +1228,9 @@ export function readSettings(settings: unknown): Settings {
         targets: DEFAULT_TARGETS,
         changeWritesRegister: DEFAULT_CHANGE_WRITES_REGISTER,
         insertBorder: { ...DEFAULT_INSERT_BORDER },
+        borderSync: { ...DEFAULT_BORDER_SYNC },
+        labelSync: { ...DEFAULT_LABEL_SYNC },
+        labelSide: DEFAULT_LABEL_SIDE,
       },
       keys: { transcript: { n: {}, x: {} }, prompt: { i: {}, n: {}, x: {} } },
     };
@@ -1232,6 +1281,9 @@ export function readSettings(settings: unknown): Settings {
         opts.changeWritesRegister,
       ),
       insertBorder: insertBorderSetting(opts.insertBorder),
+      borderSync: borderSyncSetting(opts.borderSync),
+      labelSync: labelSyncSetting(opts.labelSync),
+      labelSide: labelSideSetting(opts.labelSide),
     },
     keys: {
       transcript: modeTables("transcript", keys.transcript),
@@ -1298,6 +1350,9 @@ export function compileConfig(settings: Settings): Config {
     subword: settings.opts.subword,
     targets: settings.opts.targets,
     insertBorder: settings.opts.insertBorder,
+    borderSync: settings.opts.borderSync,
+    labelSync: settings.opts.labelSync,
+    labelSide: settings.opts.labelSide,
     keys: {
       transcript: compileKeys(settings.keys.transcript),
       prompt: compileEditorKeys(
@@ -1522,6 +1577,66 @@ function borderColorSetting(name: "top" | "bottom", value: unknown): string {
 /** Whether `value` is spelled like a theme token; the active theme resolves it. */
 function isThemeToken(value: string): boolean {
   return /^[A-Za-z][A-Za-z0-9]*$/.test(value);
+}
+
+const SURFACE_SYNCS: readonly SurfaceSync[] = ["host", "mode", "thinking"];
+const MODE_NAMES: readonly Mode[] = [
+  "normal",
+  "insert",
+  "replace",
+  "search",
+  "visual",
+  "visual-line",
+  "visual-block",
+];
+
+/** Merge a per-mode paint-policy map over its defaults. */
+function surfaceSyncSetting(
+  name: "borderSync" | "labelSync",
+  value: unknown,
+  defaults: Record<Mode, SurfaceSync>,
+): Record<Mode, SurfaceSync> {
+  if (value === undefined) return { ...defaults };
+  if (!isRecord(value)) {
+    throw new Error(`${SETTINGS_KEY}.opts.${name} must be an object`);
+  }
+  const out = { ...defaults };
+  for (const [mode, sync] of Object.entries(value)) {
+    if (!MODE_NAMES.includes(mode as Mode)) {
+      throw new Error(`${SETTINGS_KEY}.opts.${name}.${mode}: not a mode`);
+    }
+    if (
+      typeof sync !== "string" ||
+      !SURFACE_SYNCS.includes(sync as SurfaceSync)
+    ) {
+      throw new Error(
+        `${SETTINGS_KEY}.opts.${name}.${mode}: ${JSON.stringify(sync)} is not host, mode or thinking`,
+      );
+    }
+    out[mode as Mode] = sync as SurfaceSync;
+  }
+  return out;
+}
+
+/** `vimify.opts.borderSync`: the per-mode border paint policy. */
+function borderSyncSetting(value: unknown): Record<Mode, SurfaceSync> {
+  return surfaceSyncSetting("borderSync", value, DEFAULT_BORDER_SYNC);
+}
+
+/** `vimify.opts.labelSync`: the per-mode label paint policy. */
+function labelSyncSetting(value: unknown): Record<Mode, SurfaceSync> {
+  return surfaceSyncSetting("labelSync", value, DEFAULT_LABEL_SYNC);
+}
+
+/** `vimify.opts.labelSide`: the side of the bar the label draws on. */
+function labelSideSetting(value: unknown): LabelSide {
+  if (value === undefined) return DEFAULT_LABEL_SIDE;
+  if (value !== "left" && value !== "right") {
+    throw new Error(
+      `${SETTINGS_KEY}.opts.labelSide: ${JSON.stringify(value)} is not left or right`,
+    );
+  }
+  return value;
 }
 
 /** `value` as a colour literal, or undefined when it is not one. */

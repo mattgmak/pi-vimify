@@ -240,7 +240,12 @@ class Vimify {
         style: themed(theme),
         borderTop,
         borderBottom,
-        promptMarker: this.config.promptMarker ? markerPaint(theme) : null,
+        promptMarker: this.config.promptMarker
+          ? markerPaint(theme, this.config.labelSync)
+          : null,
+        borderSync: this.config.borderSync,
+        labelSync: this.config.labelSync,
+        labelSide: this.config.labelSide,
         open: (target, tui) =>
           openTarget(target, {
             cwd: ctx.cwd,
