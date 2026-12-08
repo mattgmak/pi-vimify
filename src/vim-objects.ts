@@ -35,11 +35,14 @@ export function charClass(c: string, bigword: boolean): number {
 }
 
 class Cursor {
-  constructor(
-    readonly buf: VimBuffer,
-    public pos: Pos,
-    readonly bigword: boolean,
-  ) {}
+  readonly buf: VimBuffer;
+  pos: Pos;
+  readonly bigword: boolean;
+  constructor(buf: VimBuffer, pos: Pos, bigword: boolean) {
+    this.buf = buf;
+    this.pos = pos;
+    this.bigword = bigword;
+  }
   cls(): number {
     return charClass(this.buf.charAt(this.pos), this.bigword);
   }

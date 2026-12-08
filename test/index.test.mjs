@@ -41,6 +41,7 @@ import {
   cursorShapeFor,
 } from "../src/cursor-shape.ts";
 import { subwordClassAt } from "../src/subword.ts";
+import { TARGETS_OBJECTS } from "../src/targets-objects.ts";
 
 /**
  * Resolve one key against a compiled table, by the name it completes: a keymap
@@ -8621,6 +8622,35 @@ describe("vimify", () => {
 
     test("off keeps a run of letters as one word", () => {
       assert.equal(wordForward(["myVarName"], { row: 0, col: 0 }).col, 8);
+    });
+  });
+
+  describe("targets.vim objects", () => {
+    test("the option defaults off", () => {
+      assert.equal(readConfig({}).targets, false);
+    });
+
+    test("on binds the inline inner paren object", () => {
+      const keys = compileEditorKeys({}, undefined, false, false, true);
+      assert.ok(keys.n.objects.actions.has("I\u0000("));
+    });
+
+    test("off does not bind the inline inner paren object", () => {
+      const keys = compileEditorKeys({});
+      assert.equal(keys.n.objects.actions.has("I\u0000("), false);
+    });
+
+    test("inner paren selects the text between parentheses", () => {
+      const state = {
+        ...createState(["foo(bar)"], { height: 1 }),
+        cursor: { row: 0, col: 4 },
+      };
+      const object = TARGETS_OBJECTS.get("i(")?.select(state, 1);
+      assert.deepEqual(object, {
+        start: { row: 0, col: 4 },
+        end: { row: 0, col: 6 },
+        linewise: false,
+      });
     });
   });
 

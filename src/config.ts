@@ -22,6 +22,7 @@ import {
 import { type ActionDefinition, runAction, type Zone } from "./actions.ts";
 import { blockObject } from "./selection.ts";
 import type { Mode } from "./state.ts";
+import { TARGETS_OBJECT_KEYS, TARGETS_OBJECTS } from "./targets-objects.ts";
 import {
   type ObjectDefinition,
   type ObjectKind,
@@ -484,9 +485,17 @@ const SURROUND_KEYS: Bindings = {
 function promptModeDefaults(
   surround: boolean,
   leap: boolean,
+  targets = false,
 ): { readonly n: Bindings; readonly x: Bindings } {
-  const normal: Bindings = { ...PROMPT_DEFAULTS, cancel: [] };
-  const select: Bindings = { ...PROMPT_SELECT_DEFAULTS };
+  const normal: Bindings = {
+    ...PROMPT_DEFAULTS,
+    ...(targets ? TARGETS_OBJECT_KEYS : {}),
+    cancel: [],
+  };
+  const select: Bindings = {
+    ...PROMPT_SELECT_DEFAULTS,
+    ...(targets ? TARGETS_OBJECT_KEYS : {}),
+  };
   if (leap) {
     (normal as Record<string, unknown>).leap = PROMPT_KEYS.leap;
     (select as Record<string, unknown>).leap = PROMPT_KEYS.leap;
@@ -908,12 +917,13 @@ export function compileEditorKeys(
   keybindings: KeybindingsManager = getKeybindings(),
   surround = DEFAULT_SURROUND,
   leap = DEFAULT_LEAP,
+  targets = DEFAULT_TARGETS,
 ): Readonly<Record<ModeOf<"prompt">, Keymap>> {
-  const defaults = promptModeDefaults(surround, leap);
+  const defaults = promptModeDefaults(surround, leap, targets);
   return {
-    i: compileMode("prompt", "i", tables.i, keybindings, defaults.i),
-    n: compileMode("prompt", "n", tables.n, keybindings, defaults.n),
-    x: compileMode("prompt", "x", tables.x, keybindings, defaults.x),
+    i: compileMode("prompt", "i", tables.i, keybindings, defaults.i, targets),
+    n: compileMode("prompt", "n", tables.n, keybindings, defaults.n, targets),
+    x: compileMode("prompt", "x", tables.x, keybindings, defaults.x, targets),
   };
 }
 
@@ -924,6 +934,7 @@ function compileMode(
   overrides: KeyTable | undefined,
   keybindings: KeybindingsManager,
   defaults: Bindings = DEFAULTS[zone][mode],
+  targets = false,
 ): Keymap {
   const definitions = [...ACTIONS.values()].filter((definition) =>
     definition.zones.includes(ACTION_ZONE[zone]),
@@ -931,13 +942,19 @@ function compileMode(
   const actions = new Map(
     definitions.map((definition) => [definition.name, definition]),
   );
+  const objectsMap =
+    mode === "i"
+      ? undefined
+      : targets
+        ? new Map([...OBJECTS, ...TARGETS_OBJECTS])
+        : OBJECTS;
   const entries = mergeMode(
     `${SETTINGS_KEY}.keys.${zone}.${mode}`,
     defaults,
     overrides ?? {},
     actions,
     // INSERT types, so a text object has nowhere to resolve there.
-    mode === "i" ? undefined : OBJECTS,
+    objectsMap,
   );
   const actionSequences = new Map<string, ActionDefinition>();
   const actionPrefixes = new Set<string>();
@@ -1288,6 +1305,7 @@ export function compileConfig(settings: Settings): Config {
         undefined,
         settings.opts.surround,
         settings.opts.leap,
+        settings.opts.targets,
       ),
     },
   };

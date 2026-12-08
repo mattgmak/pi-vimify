@@ -79,11 +79,10 @@ function stateOf(t: Target): State {
 
 /** Mutable cursor plus the buffer, standing in for Vim's window state. */
 class Ctx {
+  readonly buf: VimBuffer;
   cursor: Pos;
-  constructor(
-    readonly buf: VimBuffer,
-    cursor: Pos,
-  ) {
+  constructor(buf: VimBuffer, cursor: Pos) {
+    this.buf = buf;
     this.cursor = { ...cursor };
   }
   /** `searchpos()`/`search()` without `n`: moves the cursor on success. */
@@ -679,15 +678,21 @@ function sourcesFor(trigger: string): Source[] {
 // --- generators and seeking ---------------------------------------------------
 
 class Generator {
+  readonly buf: VimBuffer;
+  readonly source: Source;
+  readonly which: TargetsWhich;
   oldpos: Pos;
   readonly state: GenState = {};
   current: Target = invalid("no target");
   constructor(
-    readonly buf: VimBuffer,
-    readonly source: Source,
-    readonly which: TargetsWhich,
+    buf: VimBuffer,
+    source: Source,
+    which: TargetsWhich,
     oldpos: Pos,
   ) {
+    this.buf = buf;
+    this.source = source;
+    this.which = which;
     this.oldpos = { ...oldpos };
   }
   next(first: boolean): Target {
