@@ -372,12 +372,18 @@ describe("leap", () => {
     s().waitForCursor({ line: 0, col: 4 });
   });
 
-  it("jumps at once when the pattern matches once", () => {
+  it("labels the only match and jumps when its key arrives", () => {
     setPrompt(s(), "hello world");
     s().send("0");
     s().waitForCursor({ line: 0, col: 0 });
     s().send("BSpace");
-    s().send("w");
+    s().type("w");
+    // Leap never jumps on its own: the match carries a label until a key picks it.
+    s().waitUntil(
+      () => s().capture().includes("hello sorld"),
+      "the label over the only match",
+    );
+    s().send("s");
     s().waitForCursor({ line: 0, col: 6 });
   });
 });

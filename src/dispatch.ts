@@ -336,16 +336,9 @@ function takeLeapKey(
   const targets = assignLabels(
     findLeapMatches(state.lines, state.cursor, pattern),
   );
-  const next: LeapWaiting = { ...waiting, pattern, targets };
-  if (targets.length === 1)
-    return applyLeap(
-      { ...bare, leap: next },
-      effects,
-      next,
-      targets[0] as LeapTarget,
-      operate,
-    );
-  return { ...state, leap: next };
+  // A single match still waits for its label key, as Leap does: jumping on its
+  // own would spend a key the user never chose and hide the label.
+  return { ...state, leap: { ...waiting, pattern, targets } };
 }
 
 /** Jump to a label, or run the session's operator over [origin, target]. */

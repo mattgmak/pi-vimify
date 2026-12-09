@@ -43,7 +43,7 @@ import { cursorShapeFor, writeCursorShape } from "./cursor-shape.ts";
 import { handleKey, type ZoneRunner } from "./dispatch.ts";
 import { parseEx } from "./ex.ts";
 import { incrementNumber } from "./increment.ts";
-import { LEAP_PATTERN_LENGTH, paintLeapLabel } from "./leap.ts";
+import { paintLeapLabel } from "./leap.ts";
 import { type MarkerPaint, markerWidth, paintMarker } from "./mode-marker.ts";
 import { autowrapLine, reflowLines } from "./reflow.ts";
 import { keepRegister, lastRegister } from "./register.ts";
@@ -888,8 +888,8 @@ class PromptSession {
     markerCols: number,
   ): string[] {
     const leap = this.state.leap;
-    if (leap === null || leap.pattern.length < LEAP_PATTERN_LENGTH)
-      return lines;
+    // A label shows as soon as the pattern names a match, at one character too.
+    if (leap === null || leap.targets.length === 0) return lines;
     const layout = this.editor.buildVisualLineMap?.(
       this.editor.lastWidth ?? width,
     );
