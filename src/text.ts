@@ -1310,6 +1310,13 @@ function bracketObject(
   chosen ??= pairs.find(
     (pair) => pair.open.row === cur.row && pair.open.col >= cur.col,
   );
+  // Vim also searches behind the cursor, so take the nearest pair that ends first.
+  if (chosen === undefined) {
+    for (const pair of pairs) {
+      if (pair.close.row === cur.row && comparePos(pair.close, cur) < 0)
+        chosen = pair;
+    }
+  }
   if (chosen === undefined) return null;
   if (around) return { start: chosen.open, end: chosen.close, linewise: false };
   const start = nextPos(lines, chosen.open);
@@ -1319,8 +1326,8 @@ function bracketObject(
 }
 
 /**
- * The quoted string around the cursor, on its row. When the cursor is not
- * inside quotes, the first string after it on the row is taken.
+ * The quoted string around the cursor, on its row. With the cursor outside
+ * quotes, vim takes the next string on the row, then the last one before it.
  */
 function quoteObject(
   lines: readonly string[],
@@ -1342,7 +1349,8 @@ function quoteObject(
   }
   const chosen =
     pairs.find((pair) => pair.open <= cur.col && cur.col <= pair.close) ??
-    pairs.find((pair) => pair.open >= cur.col);
+    pairs.find((pair) => pair.open >= cur.col) ??
+    pairs.filter((pair) => pair.close < cur.col).pop();
   if (chosen === undefined) return null;
   const start = around ? chosen.open : chosen.open + 1;
   const end = around ? chosen.close : chosen.close - 1;
