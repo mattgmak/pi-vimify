@@ -180,6 +180,18 @@ describe("editing", () => {
     assert.equal(text(s()), '"hello" world');
   });
 
+  it("wraps a selection with lowercase s and leaves NORMAL", () => {
+    setPrompt(s(), "hello world");
+    s().send("0");
+    s().waitForCursor({ line: 0, col: 0 });
+    s().send("v");
+    s().waitForMarker("V");
+    s().send("e");
+    s().send("s", "'");
+    s().waitForMarker("N");
+    assert.equal(text(s()), "'hello' world");
+  });
+
   it("wraps a word in quotes with ys", () => {
     setPrompt(s(), "hello world");
     s().send("0");

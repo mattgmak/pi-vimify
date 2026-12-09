@@ -449,7 +449,7 @@ const OBJECTS: ReadonlyMap<string, ObjectDefinition> = new Map(
 
 /**
  * The surround keys, merged over the prompt's NORMAL table when `surround` is
- * on. `S` on a selection replaces `substituteLine` there.
+ * on. On a selection `s` and `S` replace `substitute` and `substituteLine`.
  */
 const SURROUND_KEYS: Bindings = {
   surroundAdd: ["ys"],
@@ -565,8 +565,9 @@ function promptModeDefaults(
   if (surround) {
     Object.assign(normal as Record<string, unknown>, SURROUND_KEYS);
     Object.assign(select as Record<string, unknown>, SURROUND_KEYS, {
+      substitute: [],
       substituteLine: [],
-      surroundVisual: ["S"],
+      surroundVisual: ["s", "S"],
     });
   }
   return { n: { ...normal, [TO_TRANSCRIPT]: ENTRY_KEYS.n }, x: select };

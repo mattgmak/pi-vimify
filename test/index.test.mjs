@@ -240,14 +240,15 @@ const compileReader = (actions = {}, objects = {}, keybindings) => {
 };
 
 /**
- * Compile the prompt's key maps the same way; INSERT keeps only its entry keys.
+ * Compile the prompt's key maps the same way. INSERT keeps only its entry keys.
+ * `surround` picks whether the surround keys take `s` in a selection.
  */
-const compilePrompt = (actions = {}, objects = {}, keybindings) => {
+const compilePrompt = (actions = {}, objects = {}, keybindings, surround) => {
   const table = {
     ...byKey(PROMPT_DEFAULTS, actions),
     ...byKey(PROMPT_DEFAULTS, objects),
   };
-  return compileEditorKeys({ n: table, x: table }, keybindings);
+  return compileEditorKeys({ n: table, x: table }, keybindings, surround);
 };
 
 const keymap = compileReader();
@@ -7368,7 +7369,8 @@ describe("vimify", () => {
 
     test("a block change replaces the rectangle on every selected row", () => {
       const replace = (action) => {
-        const at = open();
+        // Surround off keeps `s` as substitute in a selection.
+        const at = open({ keys: compilePrompt({}, {}, keybindings, false) });
         at.type("abcdef\nghijkl\nmnopqr");
         at.leave();
         at.press("fileStart");
@@ -7391,7 +7393,7 @@ describe("vimify", () => {
     });
 
     test("undo and redo take a block change as one step", () => {
-      const at = open();
+      const at = open({ keys: compilePrompt({}, {}, keybindings, false) });
       at.type("abcdef\nghijkl\nmnopqr");
       at.leave();
       at.press("fileStart");
@@ -8041,6 +8043,26 @@ describe("vimify", () => {
       at.leave();
       pasteIntoPrompt("one\ntwo\n", true);
       assert.equal(at.text(), "alpha\none\ntwo");
+    });
+
+    test("visual s wraps the selection and leaves the register alone", async () => {
+      const at = open({
+        keys: readConfig({ vimify: { opts: { surround: true } } }).keys.prompt,
+      });
+      at.type("hello world");
+      at.leave();
+      at.press("fileStart");
+      at.press("select");
+      at.press("wordEnd");
+      at.press("surroundVisual");
+      at.type("'");
+      await tick();
+      assert.equal(at.text(), "'hello' world");
+      assert.deepEqual(
+        at.calls.copied,
+        [],
+        "surround leaves the register alone",
+      );
     });
   });
 
