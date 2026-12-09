@@ -377,18 +377,15 @@ describe("external editor", () => {
     s().waitForText(/EDITED/);
     assert.equal(text(s()), "draft text EDITED");
   });
+});
 
-  it("writes the cursor shape the mode asks for", (t) => {
-    const shapes = new Set(
-      s()
-        .raw()
-        .match(/\x1b\[[0-9]+ q/g) ?? [],
-    );
-    if (shapes.size === 0) {
-      t.skip("Pi gives no layout frame here, so the search box never draws");
-      return;
-    }
-    assert.ok(shapes.has("\x1b[6 q"), "INSERT asks for a bar cursor");
+describe("cursor shape", () => {
+  const s = () => session("shape", { promptMarker: true, cursorShape: true });
+
+  it("asks the terminal for a bar in INSERT and a block in NORMAL", () => {
+    assert.match(s().raw(), /\x1b\[6 q/, "INSERT asks for a bar cursor");
+    toNormal(s());
+    assert.match(s().raw(), /\x1b\[2 q/, "NORMAL asks for a block cursor");
   });
 });
 

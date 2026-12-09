@@ -8706,9 +8706,12 @@ describe("vimify", () => {
       assert.equal(cursorShapeFor("replace"), BAR_CURSOR_SHAPE);
     });
 
-    test("normal and visual ask for the block cursor", () => {
+    test("normal, visual and search ask for the block cursor", () => {
       assert.equal(cursorShapeFor("normal"), BLOCK_CURSOR_SHAPE);
       assert.equal(cursorShapeFor("visual"), BLOCK_CURSOR_SHAPE);
+      assert.equal(cursorShapeFor("visual-line"), BLOCK_CURSOR_SHAPE);
+      assert.equal(cursorShapeFor("visual-block"), BLOCK_CURSOR_SHAPE);
+      assert.equal(cursorShapeFor("search"), BLOCK_CURSOR_SHAPE);
     });
 
     test("the option defaults off", () => {

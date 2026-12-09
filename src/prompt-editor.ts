@@ -849,6 +849,7 @@ class PromptSession {
    * when the TUI cannot put an overlay there.
    */
   paint(lines: string[], width: number): string[] {
+    this.syncCursorShape();
     if (this.exBuffer !== null) return this.paintEx(lines);
     const [painted, markerCols] = this.paintMarker(
       this.paintMarks(lines, width),
