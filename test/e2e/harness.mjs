@@ -120,6 +120,8 @@ function makeSession(name, dir) {
       return undefined;
     }
   };
+  /** The prompt text: from the stub's state file, else from the rendered bar. */
+  const textNow = () => state()?.text ?? barText(capture());
   const waitUntil = (check, label, timeoutMs = 8000) => {
     const deadline = Date.now() + timeoutMs;
     for (;;) {
@@ -186,7 +188,7 @@ function makeSession(name, dir) {
     /** Wait until the prompt text matches `pattern`. */
     waitForText(pattern, timeoutMs = 8000) {
       const check = () => {
-        const now = state()?.text ?? "";
+        const now = textNow();
         return pattern instanceof RegExp ? pattern.test(now) : now === pattern;
       };
       return waitUntil(check, `text ${String(pattern)}`, timeoutMs);
@@ -270,6 +272,42 @@ export function barWord(pane) {
   const edges = barEdges(pane);
   if (edges === null) return "";
   return borderLabel(edges.lines[edges.bottom] ?? "") ?? "";
+}
+
+/** The marker prefix a bar paints in front of its first text row. */
+const MARKER_PREFIX = /^\s*[A-Za-z/:>]\s*/;
+
+/**
+ * The prompt text as the bar renders it, marker stripped, or "" when no bar
+ * draws. Soft-wrapped rows join with newlines.
+ */
+export function barText(pane) {
+  const edges = barEdges(pane);
+  if (edges === null) return "";
+  const rows = edges.lines.slice(edges.top + 1, edges.bottom);
+  // Only a painted marker may be cut from the first row, never the text's own
+  // first letter, so a bar with no marker keeps its text whole.
+  const painted =
+    borderLabel(edges.lines[edges.top] ?? "") !== "" ||
+    borderLabel(edges.lines[edges.bottom] ?? "") !== "";
+  return rows
+    .map((row, i) =>
+      i === 0 && painted ? row.replace(MARKER_PREFIX, "") : row,
+    )
+    .join("\n");
+}
+
+/**
+ * The cursor shape the terminal was last asked for: `bar`, `block` or "".
+ *
+ * Pi writes a DECSCUSR sequence on every render, so the later of the two in
+ * the raw log names the mode now on screen.
+ */
+export function lastCursorShape(raw) {
+  const block = raw.lastIndexOf("\x1b[2 q");
+  const bar = raw.lastIndexOf("\x1b[6 q");
+  if (block < 0 && bar < 0) return "";
+  return bar > block ? "bar" : "block";
 }
 
 /** Kill the suite's tmux server, whatever sessions it holds. */

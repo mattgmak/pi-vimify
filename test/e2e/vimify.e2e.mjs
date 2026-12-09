@@ -1,6 +1,10 @@
 /**
  * End-to-end checks for vimify, driven through a real Pi TUI in a PTY.
  *
+ * Every session loads vimify over Pi's own editor, so every assertion reads the
+ * real render. Prompt text comes from the pane, and escape checks come from the
+ * raw byte log.
+ *
  * Run it with `npm run test:e2e`. Groups share one pi session each, so the
  * tests in a group run in order and clean up after themselves.
  */
@@ -9,10 +13,11 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import {
-  barLines,
   barMarker,
+  barText,
   barWord,
   killServer,
+  lastCursorShape,
   launch,
   stopAll,
   tmux,
@@ -20,11 +25,11 @@ import {
 
 const sessions = new Map();
 
-/** Start a group's session once, on first use. */
-function session(name, opts, options = {}) {
+/** Start one group's session once, on first use. */
+function session(name, opts) {
   let opened = sessions.get(name);
   if (opened === undefined) {
-    opened = launch(name, { opts, ...options });
+    opened = launch(name, { opts, stub: false });
     sessions.set(name, opened);
   }
   return opened;
@@ -46,24 +51,34 @@ function toNormal(s) {
   s.waitForNormal();
 }
 
+/** Enter INSERT without typing a stray `i` when already in it. */
+function toInsert(s) {
+  if (barMarker(s.capture()) === "I") return;
+  s.send("i");
+  s.waitForMarker("I");
+}
+
 /** Pause without spawning a process. */
 function sleep(ms) {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 
-/** Empty the prompt with `x`, re-reading the state until it reports empty. */
+/** The prompt text as the bar renders it. */
+function text(s) {
+  return barText(s.capture());
+}
+
+/** Collapse every run of whitespace into one space. */
+function flat(value) {
+  return value.replace(/\s+/g, " ").trim();
+}
+
+/** Empty the prompt, then make the rendered bar prove it. */
 function clearPrompt(s) {
   // `ggdG` cannot clear a one-line prompt: `G` lands where `gg` already is, so
-  // the range is empty. The state file can lag one render behind, so count
-  // again on every round instead of trusting one read.
+  // count again on every round instead of trusting one read.
   for (let round = 0; round < 6 && text(s) !== ""; round++) {
-    if (text(s).includes("\n")) {
-      // `x` cannot delete a newline from the line below it: join with `dG`.
-      s.send("g", "g", "d", "G");
-    } else {
-      const n = Math.min(text(s).length + 8, 96);
-      s.send(...Array.from({ length: n }, () => "x"));
-    }
+    s.send("g", "g", "d", "G");
     sleep(120);
   }
   if (text(s) !== "") {
@@ -72,37 +87,31 @@ function clearPrompt(s) {
 }
 
 /** Put `value` in the prompt and leave the mode at NORMAL. */
-function setPrompt(s, value) {
+function setPrompt(s, value, check = (t) => flat(t).includes(flat(value))) {
   toNormal(s);
   clearPrompt(s);
   if (value === "") return;
-  s.send("i");
-  s.waitForMarker("I");
+  toInsert(s);
   s.type(value);
-  s.waitForText(value);
+  s.waitUntil(() => check(text(s)), `text ${value}`);
   toNormal(s);
 }
 
-/** The prompt's current text, or an empty string before the first render. */
-function text(s) {
-  return s.state()?.text ?? "";
-}
-
 describe("install over the prompt Pi builds", () => {
-  const s = () => session("install", { promptMarker: true }, { stub: false });
+  const s = () => session("install", { promptMarker: true });
 
-  it("wraps Pi's own editor when no custom editor fills the slot", () => {
+  it("wraps Pi's own editor and paints its marker", () => {
     assert.equal(barMarker(s().capture()), "I");
     s().type("hello");
     s().send("Escape");
     s().waitForMarker("N");
+    assert.equal(text(s()), "hello");
     s().send("x");
-    s().waitUntil(() => barLines(s().capture()).join(" ").includes("hell"));
-    assert.ok(barLines(s().capture()).join(" ").includes("hell"));
+    s().waitUntil(() => text(s()) === "hell", "x deletes one character");
   });
 });
 
-describe("prompt marker, escape path and increment", () => {
+describe("prompt marker, padding cell, cursor shape and increment", () => {
   const s = () =>
     session("markers", {
       promptMarker: true,
@@ -111,55 +120,71 @@ describe("prompt marker, escape path and increment", () => {
       targets: true,
       changeWritesRegister: false,
       leap: true,
+      cursorShape: true,
+      uppercaseRedo: true,
+      visualPutBefore: true,
+      exCommand: true,
     });
 
-  it("draws the block letter left and the word right in INSERT and NORMAL", () => {
+  it("paints the block letter, its pad and a bar cursor for INSERT", () => {
     assert.equal(barMarker(s().capture()), "I");
     assert.equal(barWord(s().capture()), "INSERT");
-    s().send("Escape");
-    s().waitForMarker("N");
-    assert.equal(barWord(s().capture()), "NORMAL");
-    s().send("i");
-    s().waitForMarker("I");
-    assert.equal(barWord(s().capture()), "INSERT");
-    s().send("Escape");
-    s().waitForMarker("N");
-    assert.equal(barWord(s().capture()), "NORMAL");
+    assert.equal(lastCursorShape(s().raw()), "bar", "INSERT asks for a bar");
+    // The pad left of the word sits inside the paint, so it carries the
+    // indicator's own block instead of a plain space.
+    assert.match(s().raw(), /\x1b\[7m INSERT\x1b\[27m/, "pad inside the block");
+    assert.doesNotMatch(
+      s().capture(),
+      / {2,}INSERT\s*$/mu,
+      "never two plain spaces",
+    );
   });
 
-  it("pads the bottom-right mode word with one space", () => {
-    s().send("i");
-    s().waitForMarker("I");
-    assert.match(s().capture(), / INSERT\s*$/mu, "one space before INSERT");
-    assert.doesNotMatch(s().capture(), /  INSERT\s*$/mu, "never two spaces");
-    s().send("Escape");
-    s().waitForMarker("N");
+  it("paints the block letter and a block cursor for NORMAL", () => {
+    toNormal(s());
+    assert.equal(barMarker(s().capture()), "N");
+    assert.equal(barWord(s().capture()), "NORMAL");
+    assert.equal(
+      lastCursorShape(s().raw()),
+      "block",
+      "NORMAL asks for a block",
+    );
     assert.match(s().capture(), / NORMAL\s*$/mu, "one space before NORMAL");
   });
 
-  it("draws V, R and / for Visual, Replace and Search", () => {
-    s().send("v");
-    s().waitForMarker("V");
-    assert.equal(barWord(s().capture()), "VISUAL");
-    s().send("Escape");
-    s().waitForMarker("N");
+  it("paints a bar cursor for REPLACE and a block for Visual and Search", () => {
+    toInsert(s());
+    toNormal(s());
     s().send("R");
     s().waitForMarker("R");
     assert.equal(barWord(s().capture()), "REPLACE");
-    s().send("Escape");
-    s().waitForMarker("N");
+    assert.equal(lastCursorShape(s().raw()), "bar", "REPLACE asks for a bar");
+    toNormal(s());
+    s().send("v");
+    s().waitForMarker("V");
+    assert.equal(barWord(s().capture()), "VISUAL");
+    assert.equal(
+      lastCursorShape(s().raw()),
+      "block",
+      "Visual asks for a block",
+    );
+    toNormal(s());
     s().send("/");
     s().waitForMarker("/");
-    s().send("Escape");
-    s().waitForMarker("N");
+    assert.equal(
+      lastCursorShape(s().raw()),
+      "block",
+      "Search asks for a block",
+    );
+    toNormal(s());
   });
 
   it("steps a number up and down with ctrl-a and ctrl-x", () => {
     setPrompt(s(), "42");
     s().send("C-a");
-    s().waitForText("43");
+    s().waitUntil(() => text(s()) === "43", "ctrl-a steps up");
     s().send("C-x");
-    s().waitForText("42");
+    s().waitUntil(() => text(s()) === "42", "ctrl-x steps down");
   });
 });
 
@@ -179,21 +204,18 @@ describe("editing", () => {
   it("wraps a word in quotes with visual S", () => {
     setPrompt(s(), "hello world");
     s().send("0");
-    s().waitForCursor({ line: 0, col: 0 });
     s().send("v");
     s().waitForMarker("V");
     s().send("e");
     s().send("S", '"');
-    s().waitForText('"hello" world');
+    s().waitUntil(() => text(s()) === '"hello" world', "visual S wraps");
     s().send("Escape");
     s().waitForMarker("N");
-    assert.equal(text(s()), '"hello" world');
   });
 
   it("wraps a selection with lowercase s and leaves NORMAL", () => {
     setPrompt(s(), "hello world");
     s().send("0");
-    s().waitForCursor({ line: 0, col: 0 });
     s().send("v");
     s().waitForMarker("V");
     s().send("e");
@@ -206,30 +228,53 @@ describe("editing", () => {
     setPrompt(s(), "hello world");
     s().send("0");
     s().send("y", "s", "i", "w", '"');
-    s().waitForText('"hello" world');
+    s().waitUntil(() => text(s()) === '"hello" world', "ysiw wraps the word");
     s().send("Escape");
     s().waitForMarker("N");
-    assert.equal(text(s()), '"hello" world');
   });
 
-  it("changes a quote pair with cs", () => {
+  it("wraps the word under the caret with ys", () => {
+    setPrompt(s(), "say hi now");
+    s().send("$");
+    s().send("y", "s", "i", "w", "(");
+    s().waitUntil(
+      () => text(s()) === "say hi (now)",
+      "ysiw wraps the last word",
+    );
+    s().send("Escape");
+    s().waitForMarker("N");
+  });
+
+  it("changes a quote pair with cs from the line start", () => {
     setPrompt(s(), '"hello" world');
     s().send("0");
     s().send("c", "s", '"', "'");
-    s().waitForText("'hello' world");
+    s().waitUntil(() => text(s()) === "'hello' world", "cs swaps the pair");
     s().send("Escape");
     s().waitForMarker("N");
-    assert.equal(text(s()), "'hello' world");
   });
 
-  it("deletes a quote pair with ds", () => {
-    setPrompt(s(), '"hello" world');
-    s().send("0");
-    s().send("d", "s", '"');
-    s().waitForText("hello world");
+  it("changes a quote pair with cs from the line end", () => {
+    setPrompt(s(), 'say "hi" now');
+    s().send("$");
+    s().send("c", "s", '"', "'");
+    s().waitUntil(() => text(s()) === "say 'hi' now", "cs searches behind");
     s().send("Escape");
     s().waitForMarker("N");
-    assert.equal(text(s()), "hello world");
+  });
+
+  it("deletes a quote pair with ds from the line end", () => {
+    setPrompt(s(), 'say "hi" now');
+    s().send("$");
+    s().send("d", "s", '"');
+    s().waitUntil(() => text(s()) === "say hi now", "ds searches behind");
+  });
+
+  it("deletes a bracket pair with ds from the line end", () => {
+    setPrompt(s(), "say (hi) now");
+    s().send("$");
+    s().send("d", "s", ")");
+    s().waitUntil(() => text(s()) === "say hi now", "ds removes the brackets");
   });
 
   it("keeps the register empty when a change does not write it", () => {
@@ -239,12 +284,13 @@ describe("editing", () => {
     s().send("w");
     s().send("c", "i", "w"); // change "two": gated, so the register stays "one"
     s().send("Escape");
-    s().waitForText("one ");
+    s().waitForMarker("N");
+    s().waitUntil(() => text(s()) === "one", "ciw clears the word");
     s().send("0");
     s().send("p");
     // A negative check needs a settle window: nothing renders when nothing
     // changes, so wait past Pi's render tick before reading the text back.
-    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 300);
+    sleep(300);
     assert.ok(
       !text(s()).includes("two"),
       `p restored the changed word: ${JSON.stringify(text(s()))}`,
@@ -256,7 +302,7 @@ describe("editing", () => {
     s().send("0");
     s().send("y", "i", "w"); // register: "gamma"
     s().send("0", "x"); // delete "g": gated, so the register stays "gamma"
-    s().waitForText("amma");
+    s().waitUntil(() => text(s()) === "amma", "x deletes the letter");
     s().send("0", "p");
     sleep(300);
     assert.equal(
@@ -272,7 +318,7 @@ describe("editing", () => {
     s().send("C"); // change to the line end: gated, register stays "delta"
     s().send("Escape");
     s().waitForMarker("N");
-    s().waitForText("delta ");
+    s().waitUntil(() => text(s()) === "delta", "C clears the line end");
     s().send("p");
     sleep(300);
     assert.equal(
@@ -285,12 +331,11 @@ describe("editing", () => {
   it("redoes with U when uppercaseRedo is on", () => {
     setPrompt(s(), "hello world");
     s().send("0", "w", "x"); // delete "w" of "world"
-    s().waitForText("hello orld");
+    s().waitUntil(() => text(s()) === "hello orld", "x deletes the word start");
     s().send("u"); // undo
-    s().waitForText("hello world");
+    s().waitUntil(() => text(s()) === "hello world", "undo restores it");
     s().send("U"); // redo, the Neovim binding
-    s().waitForText("hello orld");
-    s().waitForCursor({ line: 0, col: 6 });
+    s().waitUntil(() => text(s()) === "hello orld", "U redoes the delete");
   });
 
   it("puts before the selection when Visual p maps to P", () => {
@@ -300,7 +345,7 @@ describe("editing", () => {
     s().send("w"); // onto "beta"
     s().send("v", "i", "w"); // select "beta"
     s().send("p"); // put before the selection, as Neovim's v p to P does
-    s().waitForText("alpha alpha");
+    s().waitUntil(() => text(s()) === "alpha alpha", "visual p replaces");
     s().send("0", "p"); // put again: the register must still hold "alpha"
     sleep(300);
     assert.ok(
@@ -312,18 +357,21 @@ describe("editing", () => {
   it("stops at subword starts when subword motion is on", () => {
     setPrompt(s(), "fooBarBaz");
     s().send("0");
-    s().waitForCursor({ line: 0, col: 0 });
     s().send("w");
-    s().waitForCursor({ line: 0, col: 3 });
+    // The caret lands on the "B", which `x` then deletes.
+    s().send("x");
+    s().waitUntil(
+      () => text(s()) === "fooarBaz",
+      "w stops at the subword start",
+    );
   });
 
   it("changes inside a separator pair with ci_", () => {
     setPrompt(s(), "_beta_");
     s().send("c", "i", "_");
-    s().waitForText("__");
+    s().waitUntil(() => text(s()) === "__", "ci_ empties the pair");
     s().send("Escape");
     s().waitForMarker("N");
-    assert.equal(text(s()), "__");
   });
 
   it("opens a blank line above with O", () => {
@@ -331,6 +379,8 @@ describe("editing", () => {
     s().send("O");
     s().waitForMarker("I");
     assert.equal(text(s()), "\na");
+    s().send("Escape");
+    s().waitForMarker("N");
   });
 
   it("opens a blank line below with o", () => {
@@ -338,6 +388,8 @@ describe("editing", () => {
     s().send("o");
     s().waitForMarker("I");
     assert.equal(text(s()), "a\n");
+    s().send("Escape");
+    s().waitForMarker("N");
   });
 });
 
@@ -352,15 +404,14 @@ describe("leap", () => {
       leap: true,
     });
 
-  it("jumps to a labelled match of a two-character pattern", () => {
+  it("paints every label of a two-character pattern and jumps on one", () => {
     setPrompt(s(), "foo bar baz");
     s().send("0");
-    s().waitForCursor({ line: 0, col: 0 });
     s().send("BSpace");
     s().type("ba");
     // The bar paints every label over the matches before any jump key arrives.
     s().waitUntil(
-      () => s().capture().includes("foo sar daz"),
+      () => text(s()) === "foo sar daz",
       "the leap labels on the matches",
     );
     assert.match(
@@ -369,22 +420,51 @@ describe("leap", () => {
       "labels paint bold red, as LeapLabels",
     );
     s().send("s");
-    s().waitForCursor({ line: 0, col: 4 });
+    // The jump lands on the "b" of "bar", which `x` then deletes.
+    s().send("x");
+    s().waitUntil(() => text(s()) === "foo ar baz", "the label key jumps");
   });
 
   it("labels the only match and jumps when its key arrives", () => {
     setPrompt(s(), "hello world");
     s().send("0");
-    s().waitForCursor({ line: 0, col: 0 });
     s().send("BSpace");
     s().type("w");
-    // Leap never jumps on its own: the match carries a label until a key picks it.
+    // Leap waits for the key: the match carries a label until a key picks it.
     s().waitUntil(
-      () => s().capture().includes("hello sorld"),
+      () => text(s()) === "hello sorld",
       "the label over the only match",
     );
+    assert.match(
+      s().raw(),
+      /\x1b\[1;31ms\x1b\[22m\x1b\[39m/,
+      "the label paints bold red, as LeapLabels",
+    );
     s().send("s");
-    s().waitForCursor({ line: 0, col: 6 });
+    s().send("x");
+    s().waitUntil(() => text(s()) === "hello orld", "the label key jumps");
+  });
+
+  it("paints labels on every wrapped row of a long prompt", () => {
+    setPrompt(
+      s(),
+      "alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi rho sigma tau upsilon phi chi psi omega alpha beta gamma delta epsilon zeta eta theta",
+      (t) => t.startsWith("alpha beta") && t.split("\n").length > 1,
+    );
+    const rows = text(s()).split("\n");
+    assert.ok(rows.length > 1, "the prompt wraps to two rows");
+    s().send("0");
+    s().send("BSpace");
+    s().type("ta");
+    // Every row changes, so each wrapped row carries its own labels.
+    s().waitUntil(() => {
+      const now = text(s()).split("\n");
+      return (
+        now.length === rows.length && now.every((row, i) => row !== rows[i])
+      );
+    }, "labels on every wrapped row");
+    assert.match(s().raw(), /\x1b\[1;31m/, "labels paint bold red");
+    toNormal(s());
   });
 });
 
@@ -402,18 +482,8 @@ describe("external editor", () => {
   it("runs the external editor on ctrl-x ctrl-e", () => {
     setPrompt(s(), "draft text");
     s().send("C-x", "C-e");
-    s().waitForText(/EDITED/);
+    s().waitUntil(() => text(s()).includes("EDITED"), "edited text");
     assert.equal(text(s()), "draft text EDITED");
-  });
-});
-
-describe("cursor shape", () => {
-  const s = () => session("shape", { promptMarker: true, cursorShape: true });
-
-  it("asks the terminal for a bar in INSERT and a block in NORMAL", () => {
-    assert.match(s().raw(), /\x1b\[6 q/, "INSERT asks for a bar cursor");
-    toNormal(s());
-    assert.match(s().raw(), /\x1b\[2 q/, "NORMAL asks for a block cursor");
   });
 });
 
@@ -426,7 +496,7 @@ describe("EX commands", () => {
     s().waitForMarker(":");
     s().type("w");
     s().send("Enter");
-    s().waitForText("", 4000);
+    s().waitUntil(() => text(s()) === "", "the draft empties");
   });
 
   it("submits the draft with :wq", () => {
@@ -435,7 +505,7 @@ describe("EX commands", () => {
     s().waitForMarker(":");
     s().type("wq");
     s().send("Enter");
-    s().waitForText("", 4000);
+    s().waitUntil(() => text(s()) === "", "the draft empties");
   });
 
   it("submits the draft with :x", () => {
@@ -444,7 +514,7 @@ describe("EX commands", () => {
     s().waitForMarker(":");
     s().type("x");
     s().send("Enter");
-    s().waitForText("", 4000);
+    s().waitUntil(() => text(s()) === "", "the draft empties");
   });
 
   it("refuses :q while a draft is present", () => {
