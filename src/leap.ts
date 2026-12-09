@@ -27,6 +27,16 @@ export interface LeapWaiting {
 /** Label keys in the order hop and Leap order them (English letter frequency). */
 export const LEAP_LABEL_KEYS = "sdnuxtvgclbrmwyqzhojkpfi";
 
+/** Bold red foreground, the look of vim's `LeapLabels` highlight. */
+const LEAP_LABEL_ON = "\x1b[1;31m";
+/** Undo only what `LEAP_LABEL_ON` sets, so the row keeps its own styling. */
+const LEAP_LABEL_OFF = "\x1b[22m\x1b[39m";
+
+/** Paint a label with the `LeapLabels` colours. */
+export function paintLeapLabel(label: string): string {
+  return `${LEAP_LABEL_ON}${label}${LEAP_LABEL_OFF}`;
+}
+
 /** Leap matches the last two typed characters; longer input restarts. */
 export const LEAP_PATTERN_LENGTH = 2;
 

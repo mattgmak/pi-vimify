@@ -66,6 +66,7 @@ import {
   LEAP_LABEL_KEYS,
   leapPreviewAllowed,
   nextLeapPattern,
+  paintLeapLabel,
 } from "../src/leap.ts";
 import { MarksFinder } from "../src/marks.ts";
 import { markerPaint, markerWidth, paintMarker } from "../src/mode-marker.ts";
@@ -8656,6 +8657,10 @@ describe("vimify", () => {
     test("the preview hides word-internal letters", () => {
       assert.equal(leapPreviewAllowed("", "a", "l"), true);
       assert.equal(leapPreviewAllowed("a", "l", "p"), false);
+    });
+
+    test("labels paint bold red, as vim's LeapLabels", () => {
+      assert.equal(paintLeapLabel("s"), "\x1b[1;31ms\x1b[22m\x1b[39m");
     });
 
     test("a two-key pattern extends, a wrong key ends it", () => {

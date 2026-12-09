@@ -43,7 +43,7 @@ import { cursorShapeFor, writeCursorShape } from "./cursor-shape.ts";
 import { handleKey, type ZoneRunner } from "./dispatch.ts";
 import { parseEx } from "./ex.ts";
 import { incrementNumber } from "./increment.ts";
-import { LEAP_PATTERN_LENGTH } from "./leap.ts";
+import { LEAP_PATTERN_LENGTH, paintLeapLabel } from "./leap.ts";
 import { type MarkerPaint, markerWidth, paintMarker } from "./mode-marker.ts";
 import { autowrapLine, reflowLines } from "./reflow.ts";
 import { keepRegister, lastRegister } from "./register.ts";
@@ -911,11 +911,7 @@ class PromptSession {
       const start = index === 0 ? padding + markerCols : padding;
       for (const label of labels) {
         const col = start + label.pos.col - segment.startCol;
-        const painted = replaceCell(
-          line,
-          col,
-          this.styled(label.label, "accent"),
-        );
+        const painted = replaceCell(line, col, paintLeapLabel(label.label));
         if (painted !== undefined) line = painted;
       }
       out[index + 1] = line;

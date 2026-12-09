@@ -225,7 +225,7 @@ describe("editing", () => {
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 300);
     assert.ok(
       !text(s()).includes("two"),
-      "p restored the changed word: " + JSON.stringify(text(s())),
+      `p restored the changed word: ${JSON.stringify(text(s()))}`,
     );
   });
 
@@ -340,6 +340,11 @@ describe("leap", () => {
     s().waitUntil(
       () => s().capture().includes("foo sar daz"),
       "the leap labels on the matches",
+    );
+    assert.match(
+      s().raw(),
+      /\x1b\[1;31ms\x1b\[22m\x1b\[39m/,
+      "labels paint bold red, as LeapLabels",
     );
     s().send("s");
     s().waitForCursor({ line: 0, col: 4 });
