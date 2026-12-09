@@ -127,11 +127,11 @@ function drawWord(
   const taken = visibleWidth(word);
   // The right-side label keeps one space between the rule and the word.
   if (side === "right" ? taken + 1 >= width : taken >= width) return line;
-  const label = paint(mode, word);
   if (side === "right") {
-    return sliceByColumn(line, 0, width - taken - 1) + ` ${label}`;
+    // The pad rides inside the paint, so it carries the label's own block.
+    return sliceByColumn(line, 0, width - taken - 1) + paint(mode, ` ${word}`);
   }
-  return label + sliceByColumn(line, taken, width);
+  return paint(mode, word) + sliceByColumn(line, taken, width);
 }
 
 /**
