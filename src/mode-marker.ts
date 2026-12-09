@@ -125,10 +125,11 @@ function drawWord(
 ): string {
   const word = WORD[mode];
   const taken = visibleWidth(word);
-  if (taken >= width) return line;
+  // The right-side label keeps one space between the rule and the word.
+  if (side === "right" ? taken + 1 >= width : taken >= width) return line;
   const label = paint(mode, word);
   if (side === "right") {
-    return sliceByColumn(line, 0, width - taken) + label;
+    return sliceByColumn(line, 0, width - taken - 1) + ` ${label}`;
   }
   return label + sliceByColumn(line, taken, width);
 }

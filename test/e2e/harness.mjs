@@ -231,7 +231,7 @@ function sleep(ms) {
 function borderLabel(line) {
   if (/^─{10,}$/.test(line)) return "";
   return (
-    line.match(/^─{6,}([A-Z][A-Z-]{1,7})$/)?.[1] ??
+    line.match(/^─{6,} ?([A-Z][A-Z-]{1,7})$/)?.[1] ??
     line.match(/^([A-Z][A-Z-]{1,7})─{6,}$/)?.[1] ??
     null
   );

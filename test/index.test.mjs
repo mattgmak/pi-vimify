@@ -8849,7 +8849,7 @@ describe("vimify", () => {
         "both",
       );
       assert.match(painted[1] ?? "", /^\s*I\s+text$/u);
-      assert.match(painted[2] ?? "", /INSERT$/u);
+      assert.equal(painted[2], "+----+ INSERT", "one space pads the word");
     });
   });
 

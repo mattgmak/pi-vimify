@@ -127,6 +127,16 @@ describe("prompt marker, escape path and increment", () => {
     assert.equal(barWord(s().capture()), "NORMAL");
   });
 
+  it("pads the bottom-right mode word with one space", () => {
+    s().send("i");
+    s().waitForMarker("I");
+    assert.match(s().capture(), / INSERT\s*$/mu, "one space before INSERT");
+    assert.doesNotMatch(s().capture(), /  INSERT\s*$/mu, "never two spaces");
+    s().send("Escape");
+    s().waitForMarker("N");
+    assert.match(s().capture(), / NORMAL\s*$/mu, "one space before NORMAL");
+  });
+
   it("draws V, R and / for Visual, Replace and Search", () => {
     s().send("v");
     s().waitForMarker("V");
