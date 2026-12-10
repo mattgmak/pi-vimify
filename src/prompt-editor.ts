@@ -1484,20 +1484,19 @@ class PromptSession {
       0,
       Math.max(0, snapshot.lines.length - 1),
     );
+    const col = clampCol({ lines: snapshot.lines }, row, snapshot.cursor.col);
     this.redoing = true;
-    const restored: State = {
+    // Pi's own undo holds the restored text, so writeState must not push a
+    // snapshot: that would clear the redo stack and leave the text stale.
+    this.writeState({
       ...state,
       lines: [...snapshot.lines],
-      cursor: {
-        row,
-        col: clampCol({ lines: snapshot.lines }, row, snapshot.cursor.col),
-      },
-    };
-    this.writeState(restored);
-    this.state = restored;
+      cursor: { row, col },
+    });
+    this.state = { ...state, lines: [...snapshot.lines], cursor: { row, col } };
     this.redoing = false;
     this.suppressRecord = true;
-    return restored;
+    return this.state;
   }
 
   /** Where an asynchronous put puts its text, and how it gets there. */
