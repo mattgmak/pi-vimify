@@ -7342,6 +7342,28 @@ describe("vimify", () => {
       assert.deepEqual(at.cursor(), { line: 0, col: 6 });
     });
 
+    test("uppercaseRedo redoes through U and keeps the cursor column", () => {
+      const at = open({
+        keys: compileEditorKeys({}, undefined, false, false, false, true),
+      });
+      at.type("alpha beta gamma");
+      at.leave();
+      at.press("fileStart");
+      at.press("wordNext");
+      at.press("delete");
+      at.press("wordNext");
+      assert.equal(at.text(), "alpha gamma");
+      at.press("undo");
+      assert.equal(at.text(), "alpha beta gamma");
+      at.press("redo");
+      assert.equal(at.text(), "alpha gamma");
+      assert.deepEqual(at.cursor(), { line: 0, col: 6 });
+      at.press("undo");
+      at.press("redo");
+      assert.equal(at.text(), "alpha gamma");
+      assert.deepEqual(at.cursor(), { line: 0, col: 6 });
+    });
+
     test("block inserts put the typed text on every selected row", () => {
       const left = open();
       left.type("aa\nbb\ncc");
