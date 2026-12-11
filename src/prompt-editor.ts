@@ -519,6 +519,20 @@ class PromptSession {
       this.replaceKey(data, tokens);
       return;
     }
+    // INSERT scrolls by half a page on Ctrl-D and Ctrl-U, as the Neovim
+    // config does, instead of letting Pi's exit binding fire.
+    if (
+      tokens.length === 1 &&
+      (tokens[0] === "ctrl+d" || tokens[0] === "ctrl+u")
+    ) {
+      this.state = runAction(
+        this.state,
+        tokens[0] === "ctrl+d" ? "halfPageDown" : "halfPageUp",
+        this.effects,
+      );
+      this.writeState(this.state);
+      return;
+    }
     this.recordInsert(data);
     this.forwardKey(data);
     this.autowrap(tokens);

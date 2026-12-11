@@ -592,6 +592,74 @@ describe("EX forced quit", () => {
   });
 });
 
+describe("insert scroll", () => {
+  // A fresh session can sit on the startup trust prompt, so fall back to the
+  // raw pane and steer by hand when the launch wait times out.
+  const raw = (name) => ({
+    capture: () => tmux(["capture-pane", "-p", "-t", name]),
+    send: (...keys) => tmux(["send-keys", "-t", name, ...keys]),
+    type: (text) => tmux(["send-keys", "-t", name, "-l", text]),
+  });
+  let opened;
+  const s = () => {
+    if (opened !== undefined) return opened;
+    try {
+      opened = session("insertscroll", {});
+    } catch {
+      opened = raw("insertscroll");
+    }
+    return opened;
+  };
+
+  it("scrolls by half a page on ctrl+d and ctrl+u", async () => {
+    const lines = Array.from({ length: 40 }, (_, i) => `l${i + 1}`);
+    const type40 = async () => {
+      for (const line of lines) {
+        s().type(line);
+        await sleep(60);
+      }
+    };
+    await sleep(1000);
+    s().send("Enter");
+    await sleep(300);
+    // An empty Enter submits, so wait out the model call before typing.
+    for (let t = 0; t < 60 && /Working/.test(s().capture()); t++) {
+      await sleep(150);
+    }
+    s().send("Escape", "i");
+    await sleep(200);
+    await type40();
+    await sleep(300);
+    if (barText(s().capture()) === "") {
+      // The startup trust prompt ate the first pass: answer it and retry.
+      s().send("Enter");
+      await sleep(300);
+      for (let t = 0; t < 60 && /Working/.test(s().capture()); t++) {
+        await sleep(150);
+      }
+      s().send("Escape", "i");
+      await sleep(200);
+      await type40();
+    }
+    s().send("gg", "i");
+    await sleep(250);
+    const topLine = (pane) =>
+      pane
+        .split("\n")
+        .find((line) => /l\d/.test(line))
+        ?.trim() ?? "";
+    const top = topLine(s().capture());
+    s().send("C-d");
+    await sleep(250);
+    const down = topLine(s().capture());
+    s().send("C-u");
+    await sleep(250);
+    const up = topLine(s().capture());
+    assert.notEqual(top, down, `ctrl+d did not scroll\n${s().capture()}`);
+    assert.notEqual(up, top, `ctrl+u did not scroll back\n${s().capture()}`);
+  });
+});
+
 process.on("exit", stopAll);
 process.on("SIGINT", () => process.exit(1));
 process.on("SIGTERM", () => process.exit(1));
