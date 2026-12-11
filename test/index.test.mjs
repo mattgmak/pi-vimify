@@ -8692,6 +8692,19 @@ describe("vimify", () => {
       );
     });
 
+    test("the leap session survives label jumps and ends on escape", () => {
+      const keys = compilePrompt();
+      let st = hit(createState(["foo bar baz nar jaz kar"]), "backspace", keys);
+      st = hit(st, "a", keys);
+      st = hit(st, "r", keys);
+      assert.ok(st.leap !== null, "the pattern opens the session");
+      const label = st.leap.targets[0].label;
+      st = hit(st, label, keys);
+      assert.ok(st.leap !== null, "a label jump keeps the session");
+      st = hit(st, "escape", keys);
+      assert.equal(st.leap, null, "escape ends the session");
+    });
+
     test("config defaults leap on and validates the option", () => {
       assert.equal(readConfig({}).leap, true);
       assert.throws(

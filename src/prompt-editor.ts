@@ -458,6 +458,7 @@ class PromptSession {
   }
 
   private hardwareCursorShown = false;
+  private swallowEscape = false;
 
   /** Start INSERT from the editor's caret, recording `key` for `.`. */
   private startInsert(key: "i" | "a"): void {
@@ -682,8 +683,15 @@ class PromptSession {
         continue;
       }
       // A key the prompt knows nothing about belongs to Pi in NORMAL: Enter
-      // submits, Tab completes, and Ctrl shortcuts keep their meaning.
-      if (this.unhandled(token)) {
+      // submits, Tab completes, and Ctrl shortcuts keep their meaning. An open
+      // leap session keeps every key, so Escape exits leap instead of Pi. Pi
+      // flushes a lone ESC with the next key, so the flush's second escape
+      // gets swallowed here too.
+      if (this.swallowEscape) {
+        this.swallowEscape = false;
+        if (token === "escape" || token === "ctrl+[") continue;
+      }
+      if (this.unhandled(token) && this.state.leap === null) {
         if (isSpecial(token)) this.forwardKey(data);
         break;
       }
@@ -696,6 +704,8 @@ class PromptSession {
         [],
         { run: this.runner, operate: this.operator },
       );
+      if (token === "escape" || token === "ctrl+[")
+        this.swallowEscape = this.state.leap !== null;
       if (next.mode === "insert" || next.mode === "replace") {
         this.beginInsert(next);
         continue;

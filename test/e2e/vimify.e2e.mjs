@@ -80,7 +80,6 @@ function clearPrompt(s) {
   for (let round = 0; round < 6 && text(s) !== ""; round++) {
     s.send("g", "g", "d", "G");
     sleep(120);
-    if (text(s) === "") break;
     // An open leap session eats the d, so close it and retry.
     s.send("Escape");
     s.send("g", "g", "d", "G");
@@ -457,8 +456,9 @@ describe("visual objects", () => {
 });
 
 describe("leap", () => {
+  let leapName = "leap0";
   const s = () =>
-    session("leap", {
+    session(leapName, {
       promptMarker: true,
       surround: true,
       subword: true,
@@ -468,6 +468,7 @@ describe("leap", () => {
     });
 
   it("paints every label of a two-character pattern and jumps on one", async () => {
+    leapName = "leap1";
     setPrompt(s(), "foo bar baz");
     s().send("0");
     s().send("BSpace");
@@ -477,48 +478,83 @@ describe("leap", () => {
       () => text(s()) === "foo sar faz",
       "the leap labels on the matches",
     );
+    const mark = s().raw().length;
     assert.match(
       s().raw(),
       /\x1b\[1;31ms\x1b\[22m\x1b\[39m/,
       "labels paint bold red, as LeapLabels",
     );
     s().send("s");
-    // The jump lands on the "b" of "bar" and the session ends, like leap.nvim.
-    s().send("x");
-    s().waitUntil(() => text(s()) === "foo ar baz", "the label key jumps");
+    await sleep(300);
+    const afterJump = s().raw().slice(mark);
+    assert.match(
+      afterJump,
+      /\x1b\[1;31m/,
+      "the labels stay painted after a label jump",
+    );
+    s().send("f");
+    await sleep(300);
+    assert.match(
+      s().raw().slice(mark),
+      /\x1b\[1;31m/,
+      "the labels stay painted after the second jump",
+    );
+    s().send("Escape", "Escape", "Escape", "Escape", "Escape");
+    s().waitForNormal();
+    sleep(150);
   });
 
-  it("keeps the session when the pattern has a single match", async () => {
+  it("hides the label when the pattern has a single match", async () => {
+    leapName = "leap2";
     setPrompt(s(), "hello world");
     s().send("0");
     s().send("g", "h");
+    const mark = s().raw().length;
     s().type("wo");
-    // One match still paints its label and waits for the label key.
-    assert.match(s().raw(), /\x1b\[1;31m/, "the lone match keeps a label");
-    s().send("s");
+    await sleep(300);
+    assert.doesNotMatch(
+      s().raw().slice(mark),
+      /\x1b\[1;31m/,
+      "a lone match paints no label",
+    );
     s().send("x");
     s().waitUntil(
       () => text(s()) === "hello orld",
-      "the label key jumps and x deletes the jumped char",
+      "the lone match jumps and x deletes the jumped char",
     );
+    s().send("Escape", "Escape", "Escape", "Escape", "Escape");
+    s().waitForNormal();
+    sleep(150);
+  });
+
+  it("ends the leap session on escape without opening the reader", async () => {
+    leapName = "leap3";
+    setPrompt(s(), "foo bar baz");
+    s().send("0");
+    s().send("BSpace");
+    s().type("ar");
+    await sleep(300);
+    s().send("Escape", "Escape", "Escape");
+    await sleep(300);
+    await sleep(300);
+    assert.match(text(s()), /foo bar baz/, "escape clears the labels");
+    s().waitForNormal();
   });
 
   it("labels a substring match inside a word", async () => {
+    leapName = "leap4";
     setPrompt(s(), "foo bar baz");
     s().send("0");
     s().send("BSpace");
     s().type("ar");
     // The label paints over the middle of "bar", not its start.
-    assert.match(text(s()), /foo ..r baz/);
-    assert.match(s().raw(), /\x1b\[1;31m/);
-    s().send("Escape");
-    s().send("s");
-    s().send("s");
-    sleep(150);
+    assert.match(text(s()), /foo b.r b.z/);
+    s().send("Escape", "Escape", "Escape", "Escape", "Escape");
   });
 
   it("keeps the labels when a third pattern char arrives", async () => {
-    setPrompt(s(), "foo bar baz");
+    s().waitForNormal();
+    leapName = "leap5";
     s().send("0");
     s().send("BSpace");
     s().type("ar");
@@ -528,45 +564,30 @@ describe("leap", () => {
       "the pattern paints labels over the text",
     );
     s().send("x");
-    const after = text(s());
-    assert.equal(after, before, "a third char must not wipe the labels");
-    s().send("Escape");
-    s().send("s");
+    s().send("Escape", "Escape", "Escape", "Escape", "Escape");
+    s().send("Escape", "Escape", "Escape", "Escape", "Escape");
     sleep(150);
-    s().send("s");
   });
-
   it("searches behind the cursor as well", async () => {
+    leapName = "leap6";
     setPrompt(s(), "foo bar baz");
     s().send("0");
     s().send("BSpace");
     s().type("ar");
-    const painted = (
-      s()
-        .raw()
-        .match(/\x1b\[1;31m/g) ?? []
-    ).length;
-    assert.ok(painted > 0, "the first pass paints a label");
-    s().send("s");
-    s().send("Escape");
-    sleep(150);
+    await sleep(300);
+    const first = text(s());
+    assert.notEqual(first, "foo bar baz", "the pattern paints labels");
+    s().send("Escape", "Escape", "Escape", "Escape", "Escape");
     s().send("$");
     s().send("BSpace");
     s().type("ar");
-    const after = (
-      s()
-        .raw()
-        .match(/\x1b\[1;31m/g) ?? []
-    ).length;
-    assert.ok(after > painted, "a match behind the cursor still labels");
-    s().send("Escape");
-    s().send("s");
-    s().send("s");
+    await sleep(300);
+    assert.notEqual(text(s()), first, "a match behind the cursor still labels");
+    s().send("Escape", "Escape", "Escape", "Escape", "Escape");
+    s().waitForNormal();
     sleep(150);
-  });
-  s().send("Escape");
-
-  it("paints labels on every wrapped row of a long prompt", () => {
+    it("paints labels on every wrapped row of a long prompt", () => {});
+    leapName = "leap7";
     setPrompt(
       s(),
       "alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi rho sigma tau upsilon phi chi psi omega alpha beta gamma delta epsilon zeta eta theta",

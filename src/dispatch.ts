@@ -358,15 +358,19 @@ function takeLeapKey(
     findLeapMatches(state.lines, state.cursor, pattern),
   );
   // leap.nvim autojumps to the best target once the pattern is complete and
-  // keeps the labels, so every other match stays jumpable.
+  // keeps the labels, so every other match stays jumpable. A lone match has
+  // no label to keep: jump at once and end the session.
   if (pattern.length >= LEAP_PATTERN_LENGTH && targets.length > 0) {
     const first = targets[0];
-    if (first !== undefined)
+    if (first !== undefined) {
+      if (targets.length === 1)
+        return applyLeap(bare, effects, waiting, first, operate);
       return {
         ...state,
         cursor: { row: first.row, col: first.col },
         leap: { ...waiting, pattern, targets },
       };
+    }
   }
   return { ...state, leap: { ...waiting, pattern, targets } };
 }
@@ -380,8 +384,11 @@ function applyLeap(
   operate: OperatorApplier,
 ): State {
   const moved = move(state, target.pos);
+  // A lone match ends the session; with more matches the labels stay painted
+  // so the next label key can jump again.
+  if (waiting.targets.length <= 1) return { ...moved, leap: null };
   if (waiting.operator === null || waiting.origin === null)
-    return { ...moved, leap: null };
+    return { ...moved, leap: waiting };
   const range = charRange(state.lines, waiting.origin, target.pos, true, true);
   return operate({ ...moved, leap: null }, effects, waiting.operator, range);
 }
