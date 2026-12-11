@@ -87,9 +87,6 @@ export function findLeapMatches(
       if (text.slice(index, index + pattern.length) !== needle) continue;
       const abs = (starts[row] ?? 0) + index;
       if (abs === cursorAbs) continue;
-      // leap.nvim searches forward only, so matches behind the cursor
-      // never get a label.
-      if (abs < cursorAbs) continue;
       // leap.nvim rank: euclidean distance at a 0.3 grid aspect, minus a
       // 999 bonus for the cursor's row and another 999 for rows ahead.
       const dy = row - cursor.row;

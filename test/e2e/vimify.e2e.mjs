@@ -501,15 +501,17 @@ describe("leap", () => {
   it("labels a substring match inside a word", async () => {
     setPrompt(s(), "foo bar baz");
     s().send("0");
+    s().send("BSpace");
     s().type("ar");
     // The label paints over the middle of "bar", not its start.
     assert.match(text(s()), /foo ..r baz/);
     assert.match(s().raw(), /\x1b\[1;31m/);
   });
 
-  it("skips matches behind the cursor", async () => {
+  it("searches behind the cursor as well", async () => {
     setPrompt(s(), "foo bar baz");
     s().send("0");
+    s().send("BSpace");
     s().type("ar");
     const painted = (
       s()
@@ -518,6 +520,7 @@ describe("leap", () => {
     ).length;
     assert.ok(painted > 0, "the first pass paints a label");
     s().send("s");
+    s().send("BSpace");
     s().send("$");
     s().type("ar");
     const after = (
@@ -525,7 +528,7 @@ describe("leap", () => {
         .raw()
         .match(/\x1b\[1;31m/g) ?? []
     ).length;
-    assert.equal(after, painted, "no label paints behind the cursor");
+    assert.ok(after > painted, "a match behind the cursor still labels");
   });
 
   it("paints labels on every wrapped row of a long prompt", () => {

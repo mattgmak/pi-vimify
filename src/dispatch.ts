@@ -21,6 +21,7 @@ import {
   assignLabels,
   findLeapLabel,
   findLeapMatches,
+  LEAP_PATTERN_LENGTH,
   type LeapTarget,
   type LeapWaiting,
   nextLeapPattern,
@@ -353,8 +354,17 @@ function takeLeapKey(
   const targets = assignLabels(
     findLeapMatches(state.lines, state.cursor, pattern),
   );
-  // leap.nvim waits for the label key even on a lone match, so the session
-  // always survives the pattern step.
+  // leap.nvim autojumps to the best target once the pattern is complete and
+  // keeps the labels, so every other match stays jumpable.
+  if (pattern.length >= LEAP_PATTERN_LENGTH && targets.length > 0) {
+    const first = targets[0];
+    if (first !== undefined)
+      return {
+        ...state,
+        cursor: { row: first.row, col: first.col },
+        leap: { ...waiting, pattern, targets },
+      };
+  }
   return { ...state, leap: { ...waiting, pattern, targets } };
 }
 

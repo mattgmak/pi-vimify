@@ -8673,8 +8673,8 @@ describe("vimify", () => {
         lower.some((m) => m.col === 2),
         "lowercase folds case",
       );
-      const behind = findLeapMatches(["alpha beta"], { row: 0, col: 6 }, "ba");
-      assert.equal(behind.length, 0, "no match behind the cursor");
+      const behind = findLeapMatches(["alpha beta"], { row: 0, col: 10 }, "et");
+      assert.equal(behind.length, 1, "a match behind the cursor still counts");
     });
 
     test("labels paint bold red, as vim's LeapLabels", () => {
