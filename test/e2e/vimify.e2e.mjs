@@ -549,7 +549,7 @@ describe("leap", () => {
     s().type("ar");
     // The label paints over the middle of "bar", not its start.
     assert.match(text(s()), /foo b.r b.z/);
-    s().send("Escape", "Escape", "Escape", "Escape", "Escape");
+    s().send("Escape", "x");
   });
 
   it("keeps the labels when a third pattern char arrives", async () => {

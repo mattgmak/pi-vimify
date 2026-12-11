@@ -338,7 +338,10 @@ function takeLeapKey(
 ): State {
   const waiting = state.leap;
   const bare: State = { ...state, leap: null };
-  if (token === "escape") return { ...state, leap: null };
+  // Pi buffers a lone ESC and merges it into the next key as alt+key, so the
+  // alt token is the escape signal that actually arrives in the TUI.
+  if (token === "escape" || token.startsWith("alt+"))
+    return { ...state, leap: null };
   const target = findLeapLabel(waiting.targets, token);
   if (target !== undefined)
     return applyLeap(bare, effects, waiting, target, operate);

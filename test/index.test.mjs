@@ -8702,6 +8702,9 @@ describe("vimify", () => {
       st = hit(st, label, keys);
       assert.ok(st.leap !== null, "a label jump keeps the session");
       st = hit(st, "escape", keys);
+      st = hit(st, "a", keys);
+      st = hit(st, "r", keys);
+      assert.equal(hit(st, "alt+x", keys).leap, null);
       assert.equal(st.leap, null, "escape ends the session");
     });
 
