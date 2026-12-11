@@ -283,6 +283,21 @@ export function handleKey(
   }
   const action = countedAction(definition.name, state.count !== null) as Action;
   const next = { ...state, pending: [], count: null };
+  // mini.surround keys stand alone: sa/sd/sr open the surround wait without
+  // an operator prefix, so the wait sets here instead of reaching the runner.
+  const surroundKind = SURROUND_KINDS.get(action);
+  if (surroundKind !== undefined) {
+    return {
+      ...clearOperator(next),
+      surround: {
+        action: surroundKind,
+        count: state.count ?? 1,
+        range: null,
+        target: null,
+        pending: [],
+      },
+    };
+  }
   if (action === "leap") return { ...next, leap: openLeap(next, null) };
   if (action === "registerSelect")
     return { ...next, registerWaiting: true, registerName: null };

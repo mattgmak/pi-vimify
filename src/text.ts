@@ -180,7 +180,9 @@ export type ObjectKind =
   | "angle"
   | "doubleQuote"
   | "singleQuote"
-  | "backtick";
+  | "backtick"
+  | "line"
+  | "number";
 
 /** The kinds a count repeats forward; tags and sentences count themselves. */
 type RepeatedKind = Exclude<ObjectKind, "tag" | "sentence">;
@@ -947,7 +949,79 @@ function objectAt(
       return quoteObject(lines, cur, "'", around);
     case "backtick":
       return quoteObject(lines, cur, "`", around);
+    case "line":
+      return lineObject(lines, cur, around);
+    case "number":
+      return numberObject(lines, cur, around);
   }
+}
+
+/** mini.ai's line object: whole rows, plus the blank rows around when outer. */
+function lineObject(
+  lines: readonly string[],
+  cur: Pos,
+  around: boolean,
+): TextObject | null {
+  let start = cur.row;
+  let end = cur.row;
+  if (around) {
+    while (start > 0 && lines[start - 1] === "") start--;
+    while (end + 1 < lines.length && lines[end + 1] === "") end++;
+  }
+  return {
+    start: { row: start, col: 0 },
+    end: { row: end, col: lines[end].length },
+    linewise: true,
+  };
+}
+
+/** mini.ai's number object: the digits under the cursor, or the nearest forward. */
+function numberObject(
+  lines: readonly string[],
+  cur: Pos,
+  around: boolean,
+): TextObject | null {
+  const line = lines[cur.row] ?? "";
+  const re = /[0-9][0-9_]*(?:\.[0-9_]+)?/g;
+  let match: RegExpExecArray | null;
+  let forward: RegExpExecArray | null = null;
+  while ((match = re.exec(line)) !== null) {
+    const end = match.index + match[0].length;
+    if (cur.col >= match.index && cur.col <= end)
+      return numberRange(line, cur.row, match.index, end, around);
+    if (
+      match.index >= cur.col &&
+      (forward === null || match.index < forward.index)
+    )
+      forward = match;
+  }
+  const found = forward ?? lastMatch(line);
+  if (found === null) return null;
+  return numberRange(line, cur.row, found.index, found.index + found[0].length, around);
+}
+
+function lastMatch(line: string): RegExpExecArray | null {
+  const re = /[0-9][0-9_]*(?:\.[0-9_]+)?/g;
+  let found: RegExpExecArray | null = null;
+  let match: RegExpExecArray | null;
+  while ((match = re.exec(line)) !== null) found = match;
+  return found;
+}
+
+function numberRange(
+  line: string,
+  row: number,
+  start: number,
+  end: number,
+  around: boolean,
+): TextObject | null {
+  let from = start;
+  if (around) while (from > 0 && /[+\-.]/.test(line[from - 1])) from--;
+  return {
+    start: { row, col: from },
+    end: { row, col: end },
+    linewise: false,
+  };
 }
 
 /** One tag block: where its open tag and its close tag start and end. */

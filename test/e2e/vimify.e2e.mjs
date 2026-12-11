@@ -224,19 +224,19 @@ describe("editing", () => {
     assert.equal(text(s()), "'hello' world");
   });
 
-  it("wraps a word in quotes with ys", () => {
+  it("wraps a word in quotes with sa", () => {
     setPrompt(s(), "hello world");
     s().send("0");
-    s().send("y", "s", "i", "w", '"');
+    s().send("s", "a", "i", "w", '"');
     s().waitUntil(() => text(s()) === '"hello" world', "ysiw wraps the word");
     s().send("Escape");
     s().waitForMarker("N");
   });
 
-  it("wraps the word under the caret with ys", () => {
+  it("wraps the word under the caret with sa", () => {
     setPrompt(s(), "say hi now");
     s().send("$");
-    s().send("y", "s", "i", "w", "(");
+    s().send("s", "a", "i", "w", "(");
     s().waitUntil(
       () => text(s()) === "say hi (now)",
       "ysiw wraps the last word",
@@ -248,7 +248,7 @@ describe("editing", () => {
   it("changes a quote pair with cs from the line start", () => {
     setPrompt(s(), '"hello" world');
     s().send("0");
-    s().send("c", "s", '"', "'");
+    s().send("s", "r", '"', "'");
     s().waitUntil(() => text(s()) === "'hello' world", "cs swaps the pair");
     s().send("Escape");
     s().waitForMarker("N");
@@ -257,7 +257,7 @@ describe("editing", () => {
   it("changes a quote pair with cs from the line end", () => {
     setPrompt(s(), 'say "hi" now');
     s().send("$");
-    s().send("c", "s", '"', "'");
+    s().send("s", "r", '"', "'");
     s().waitUntil(() => text(s()) === "say 'hi' now", "cs searches behind");
     s().send("Escape");
     s().waitForMarker("N");
@@ -266,14 +266,14 @@ describe("editing", () => {
   it("deletes a quote pair with ds from the line end", () => {
     setPrompt(s(), 'say "hi" now');
     s().send("$");
-    s().send("d", "s", '"');
+    s().send("s", "d", '"');
     s().waitUntil(() => text(s()) === "say hi now", "ds searches behind");
   });
 
   it("deletes a bracket pair with ds from the line end", () => {
     setPrompt(s(), "say (hi) now");
     s().send("$");
-    s().send("d", "s", ")");
+    s().send("s", "d", ")");
     s().waitUntil(() => text(s()) === "say hi now", "ds removes the brackets");
   });
 
@@ -428,7 +428,7 @@ describe("leap", () => {
   it("jumps at once when the pattern has a single match", () => {
     setPrompt(s(), "hello world");
     s().send("0");
-    s().send("BSpace");
+    s().send("g", "h");
     // jump_on_input: one match jumps on the pattern key, no label session.
     s().type("w");
     assert.doesNotMatch(
@@ -438,7 +438,10 @@ describe("leap", () => {
     );
     s().send("x");
     // A waiting session would eat the x as a pattern char and keep the text.
-    s().waitUntil(() => text(s()) === "hello orld", "x deletes the jumped char");
+    s().waitUntil(
+      () => text(s()) === "hello orld",
+      "x deletes the jumped char",
+    );
   });
 
   it("paints labels on every wrapped row of a long prompt", () => {

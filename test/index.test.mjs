@@ -9018,6 +9018,30 @@ describe("vimify", () => {
     const IDENT = ["Call supercalifragilistic", "expialidocious now"];
     const IDENT_BREAKS = ["", " "];
 
+    test("line and number objects follow the Neovim mini.ai spec", () => {
+      const lines = ["", "  pay 42.5 now", ""];
+      assert.deepEqual(
+        textObject(lines, [], { row: 1, col: 2 }, "inner", "line"),
+        { start: { row: 1, col: 0 }, end: { row: 1, col: 14 }, linewise: true },
+        "il covers the row",
+      );
+      assert.deepEqual(
+        textObject(lines, [], { row: 1, col: 2 }, "outer", "line"),
+        { start: { row: 0, col: 0 }, end: { row: 2, col: 0 }, linewise: true },
+        "al takes the blank rows around",
+      );
+      assert.deepEqual(
+        textObject(lines, [], { row: 1, col: 7 }, "inner", "number"),
+        { start: { row: 1, col: 6 }, end: { row: 1, col: 10 }, linewise: false },
+        "in covers the digits",
+      );
+      assert.deepEqual(
+        textObject(lines, [], { row: 1, col: 6 }, "outer", "number"),
+        { start: { row: 1, col: 6 }, end: { row: 1, col: 10 }, linewise: false },
+        "an keeps the digits when no sign precedes",
+      );
+    });
+
     test("a counted word object carries on across a wrap", () => {
       const lines = ["one two", "three four"];
       const three = {

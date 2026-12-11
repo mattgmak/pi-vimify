@@ -282,7 +282,8 @@ export const PROMPT_KEYS = {
   deleteCharBackward: ["X"],
   substitute: ["s"],
   substituteLine: ["S"],
-  leap: ["backspace"],
+  // The user's Neovim maps leap to <BS> and gh.
+  leap: ["backspace", "gh"],
   changeToEnd: ["C"],
   deleteToEnd: ["D"],
   replaceChar: ["r"],
@@ -349,6 +350,10 @@ export const OBJECT_KEYS = {
   outerBrace: ["a{", "a}", "aB"],
   innerAngle: ["i<", "i>"],
   outerAngle: ["a<", "a>"],
+  innerLine: ["il"],
+  outerLine: ["al"],
+  innerNumber: ["in"],
+  outerNumber: ["an"],
   innerDoubleQuote: ['i"'],
   outerDoubleQuote: ['a"'],
   innerSingleQuote: ["i'"],
@@ -405,6 +410,10 @@ const OBJECT_KINDS: Record<ObjectName, ObjectKindSpec> = {
   outerSingleQuote: { side: "outer", kind: "singleQuote" },
   innerBacktick: { side: "inner", kind: "backtick" },
   outerBacktick: { side: "outer", kind: "backtick" },
+  innerLine: { side: "inner", kind: "line" },
+  outerLine: { side: "outer", kind: "line" },
+  innerNumber: { side: "inner", kind: "number" },
+  outerNumber: { side: "outer", kind: "number" },
 };
 
 /**
@@ -452,9 +461,10 @@ const OBJECTS: ReadonlyMap<string, ObjectDefinition> = new Map(
  * on. On a selection `s` and `S` replace `substitute` and `substituteLine`.
  */
 const SURROUND_KEYS: Bindings = {
-  surroundAdd: ["ys"],
-  surroundDelete: ["ds"],
-  surroundChange: ["cs"],
+  // mini.surround keys from the user's Neovim config: sa add, sd delete, sr replace.
+  surroundAdd: ["sa"],
+  surroundDelete: ["sd"],
+  surroundChange: ["sr"],
 };
 
 /** Vim's own actions, by name, with the zones their keys may live in. */
