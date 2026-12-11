@@ -963,9 +963,10 @@ describe("vimify", () => {
         transcript.x.objects.actions.keys().toArray().sort(),
       );
       const prompt = config.keys.prompt;
+      // Visual `s` stays a pending prefix for sa/sd/sr, so it leaves the x map.
       assert.deepEqual(
-        prompt.n.actions.keys().toArray().sort(),
-        prompt.x.actions.keys().toArray().sort(),
+        [...prompt.n.actions.keys()].sort().filter((k) => k !== "s"),
+        [...prompt.x.actions.keys()].sort(),
       );
       assert.deepEqual(
         prompt.i.actions
@@ -6902,6 +6903,16 @@ describe("vimify", () => {
       at.wrapped.handleInput("[");
       at.wrapped.handleInput(" ");
       assert.equal(at.text(), "\nalpha\n", "[<space> opens a line above");
+      at.leave();
+      at.press("fileStart");
+      at.wrapped.handleInput(" ");
+      at.wrapped.handleInput("[");
+      assert.equal(at.text(), "\n\nalpha\n", "<space>[ opens a line above");
+      at.leave();
+      at.press("fileStart");
+      at.wrapped.handleInput(" ");
+      at.wrapped.handleInput("]");
+      assert.equal(at.text(), "\n\n\nalpha\n", "<space>] opens a line below");
     });
 
     test(":q quits an empty draft", () => {
@@ -7994,7 +8005,7 @@ describe("vimify", () => {
       assert.equal(at.text(), "alpha\none\ntwo");
     });
 
-    test("visual s wraps the selection and leaves the register alone", async () => {
+    test("visual S wraps the selection and leaves the register alone", async () => {
       const at = open({
         keys: readConfig({ vimify: { opts: { surround: true } } }).keys.prompt,
       });
@@ -8003,7 +8014,7 @@ describe("vimify", () => {
       at.press("fileStart");
       at.press("select");
       at.press("wordEnd");
-      at.press("surroundVisual");
+      at.wrapped.handleInput("S");
       at.type("'");
       await tick();
       assert.equal(at.text(), "'hello' world");

@@ -246,13 +246,13 @@ describe("editing", () => {
     s().waitUntil(() => text(s()) === 'say "" now', "iq deletes the quote run");
   });
 
-  it("wraps a selection with lowercase s and leaves NORMAL", () => {
+  it("wraps a selection with sa and leaves NORMAL", () => {
     setPrompt(s(), "hello world");
     s().send("0");
     s().send("v");
     s().waitForMarker("V");
     s().send("e");
-    s().send("s", "'");
+    s().send("s", "a", "'");
     s().waitForMarker("N");
     assert.equal(text(s()), "'hello' world");
   });

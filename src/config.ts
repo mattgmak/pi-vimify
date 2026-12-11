@@ -239,8 +239,8 @@ export const PROMPT_KEYS = {
   insertLineBeginning: ["gI"],
   insertLast: ["gi"],
   insertLineEnd: ["A"],
-  openBelow: ["o", "]<space>"],
-  openAbove: ["O", "[<space>"],
+  openBelow: ["o", "]<space>", "<space>]"],
+  openAbove: ["O", "[<space>", "<space>["],
   replaceMode: ["R"],
   delete: ["d", "dd"],
   change: ["c", "cc"],
@@ -547,7 +547,7 @@ function promptModeDefaults(
     Object.assign(select as Record<string, unknown>, SURROUND_KEYS, {
       substitute: [],
       substituteLine: [],
-      surroundVisual: ["s", "S"],
+      surroundVisual: ["S"],
     });
   }
   return { n: { ...normal, [TO_TRANSCRIPT]: ENTRY_KEYS.n }, x: select };

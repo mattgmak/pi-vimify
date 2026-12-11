@@ -34,6 +34,7 @@ import {
   copyRows,
   leaveVisual,
   linewiseRows,
+  selectionBounds,
 } from "./selection.ts";
 import type {
   ActionEffects,
@@ -288,12 +289,13 @@ export function handleKey(
   // an operator prefix, so the wait sets here instead of reaching the runner.
   const surroundKind = SURROUND_KINDS.get(action);
   if (surroundKind !== undefined) {
+    const range = visualSurroundRange(state);
     return {
       ...clearOperator(next),
       surround: {
-        action: surroundKind,
+        action: range === null ? surroundKind : "visual",
         count: state.count ?? 1,
-        range: null,
+        range,
         target: null,
         pending: [],
       },
@@ -463,12 +465,13 @@ function handleOperatorKey(
   };
   const surroundKind = SURROUND_KINDS.get(action);
   if (surroundKind !== undefined) {
+    const range = visualSurroundRange(moved);
     return {
       ...clearOperator(moved),
       surround: {
-        action: surroundKind,
+        action: range === null ? surroundKind : "visual",
         count: times,
-        range: null,
+        range,
         target: null,
         pending: [],
       },
@@ -755,6 +758,11 @@ function applySurround(
     return null;
   }
   return waiting.action === "visual" ? leaveVisual(next) : next;
+}
+
+/** A selection is the surround range in a selection, as mini.surround does. */
+function visualSurroundRange(state: State): OperatorRange | null {
+  return state.mode === "normal" ? null : selectionBounds(state);
 }
 
 /** Where a surround add stands after one key: still waiting, a range, or nothing. */
