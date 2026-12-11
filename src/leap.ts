@@ -24,6 +24,8 @@ export interface LeapWaiting {
   readonly operator: Action | null;
   /** Where the cursor stood when the session opened. */
   readonly origin: Pos | null;
+  /** The buffer text at open, so a cancel can undo the painted labels. */
+  readonly text: string;
 }
 
 /**

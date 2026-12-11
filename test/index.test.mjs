@@ -8711,7 +8711,29 @@ describe("vimify", () => {
       st = hit(st, "backspace", keys);
       st = hit(st, "a", keys);
       st = hit(st, "r", keys);
-      assert.equal(hit(st, "alt+x", keys).leap, null);
+      const cancelled = hit(st, "alt+x", keys);
+      assert.equal(cancelled.leap, null, "escape ends the session");
+      assert.equal(
+        cancelled.lines.join("\n"),
+        "foo bar baz bar baz",
+        "the cancel restores the text under the labels",
+      );
+    });
+    test("escape cancels a one-character pattern and restores the text", () => {
+      const keys = compilePrompt();
+      let st = hit(createState(["foo bar baz"]), "backspace", keys);
+      st = hit(st, "b", keys);
+      assert.ok(
+        st.leap !== null && !st.leap.complete,
+        "one character holds the session open",
+      );
+      const cancelled = hit(st, "escape", keys);
+      assert.equal(cancelled.leap, null, "escape cancels the pattern input");
+      assert.equal(
+        cancelled.lines.join("\n"),
+        "foo bar baz",
+        "the covered text comes back whole",
+      );
     });
     test("gs selects from the origin to the leap target", () => {
       const keys = compilePrompt();

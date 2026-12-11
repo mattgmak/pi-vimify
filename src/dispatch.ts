@@ -332,6 +332,22 @@ function openLeap(state: State, operator: Action | null): LeapWaiting {
     complete: false,
     operator,
     origin: state.cursor,
+    text: state.lines.join("\n"),
+  };
+}
+
+/**
+ * End a leap session and undo the painted labels. The cover paint writes into
+ * the buffer text, so a cancel restores the text the session opened on.
+ */
+function cancelLeap(state: State, waiting: LeapWaiting): State {
+  const lines = (waiting.text ?? "").split("\n");
+  return {
+    ...state,
+    leap: null,
+    text: waiting.text,
+    lines,
+    cursor: waiting.origin ?? state.cursor,
   };
 }
 
@@ -352,7 +368,7 @@ function takeLeapKey(
   // Pi buffers a lone ESC and merges it into the next key as alt+key, so the
   // alt token is the escape signal that actually arrives in the TUI.
   if (token === "escape" || token.startsWith("alt+"))
-    return { ...state, leap: null };
+    return cancelLeap(state, waiting);
   const target = findLeapLabel(waiting.targets, token);
   if (target !== undefined)
     // A label jump ends the session and clears every label, like leap.nvim.
@@ -361,7 +377,7 @@ function takeLeapKey(
       leap: null,
     };
   const char = typedChar(token);
-  if (char === null) return { ...state, leap: null };
+  if (char === null) return cancelLeap(state, waiting);
   if (waiting.complete) {
     if (token === "enter" || token === "backspace") {
       const delta = token === "enter" ? 1 : -1;

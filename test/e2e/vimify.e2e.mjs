@@ -29,7 +29,10 @@ const sessions = new Map();
 function session(name, opts) {
   let opened = sessions.get(name);
   if (opened === undefined) {
-    opened = launch(name, { opts, stub: false });
+    // `env` drives the tmux session, not the vimify settings: keep it out of
+    // `opts`, which the settings parser validates strictly.
+    const { env, ...vimifyOpts } = opts;
+    opened = launch(name, { opts: vimifyOpts, stub: false, env });
     sessions.set(name, opened);
   }
   return opened;
@@ -465,6 +468,7 @@ describe("leap", () => {
       targets: true,
       changeWritesRegister: false,
       leap: true,
+      env: { VIMIFY_DEBUG: "/tmp/vimify-dbg.log" },
     });
 
   it("paints every label of a two-character pattern and jumps on one", async () => {
@@ -510,7 +514,7 @@ describe("leap", () => {
       () => text(s()) === "hello orld",
       "the lone match jumps and x deletes the jumped char",
     );
-    s().send("Escape", "Escape", "Escape", "Escape", "Escape");
+    s().send("Escape", "i");
     s().waitForNormal();
     sleep(150);
   });
@@ -522,8 +526,7 @@ describe("leap", () => {
     s().send("BSpace");
     s().type("ba");
     await sleep(300);
-    s().send("Escape", "Escape", "Escape");
-    await sleep(300);
+    s().send("Escape", "i");
     await sleep(300);
     assert.match(text(s()), /foo bar baz/, "escape clears the labels");
     s().waitForNormal();
@@ -554,8 +557,27 @@ describe("leap", () => {
       "the pattern paints labels over the text",
     );
     s().send("x");
-    s().send("Escape", "Escape", "Escape", "Escape", "Escape");
-    s().send("Escape", "Escape", "Escape", "Escape", "Escape");
+    s().send("Escape", "i");
+    sleep(150);
+  });
+  it("escape cancels a pending label jump and restores the text", async () => {
+    leapName = "leap11";
+    setPrompt(s(), "foo bar baz foo bar");
+    s().send("0");
+    s().send("BSpace");
+    s().type("ba");
+    s().waitUntil(
+      () => text(s()) !== "foo bar baz foo bar",
+      "labels paint",
+      2500,
+    );
+    s().send("Escape", "i");
+    s().waitUntil(
+      () => text(s()) === "foo bar baz foo bar",
+      "the cancel restores the text",
+      2500,
+    );
+    s().waitForNormal();
     sleep(150);
   });
   it("escape cancels the two-character leap pattern", async () => {
@@ -564,10 +586,9 @@ describe("leap", () => {
     s().send("0");
     s().send("BSpace");
     s().type("b");
-    s().send("Escape", "Escape");
-    await sleep(400);
+    s().send("Escape", "i");
     assert.equal(text(s()), "foo bar baz", "the pattern input cancels cleanly");
-    s().send("Escape", "Escape", "Escape", "Escape", "Escape");
+    s().send("Escape", "i");
     s().waitForNormal();
     sleep(150);
   });
@@ -586,7 +607,7 @@ describe("leap", () => {
       /sebra febra/,
       "off screen: " + JSON.stringify(s().capture().slice(-400)),
     );
-    s().send("Escape", "Escape", "Escape", "Escape", "Escape");
+    s().send("Escape", "i");
     s().waitForNormal();
     sleep(150);
   });
@@ -599,7 +620,7 @@ describe("leap", () => {
     await sleep(300);
     const first = text(s());
     assert.notEqual(first, "foo bar baz", "the pattern paints labels");
-    s().send("Escape", "Escape", "Escape", "Escape", "Escape");
+    s().send("Escape", "i");
     s().send("$");
     s().send("BSpace");
     s().type("ba");
@@ -609,7 +630,7 @@ describe("leap", () => {
       "foo bar baz",
       "a match behind the cursor still labels",
     );
-    s().send("Escape", "Escape", "Escape", "Escape", "Escape");
+    s().send("Escape", "i");
     s().waitForNormal();
     sleep(150);
     it("paints labels on every wrapped row of a long prompt", () => {});

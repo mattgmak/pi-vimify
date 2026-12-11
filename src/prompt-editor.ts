@@ -470,11 +470,6 @@ class PromptSession {
   }
 
   handleInput(data: string): void {
-    if (process.env.VIMIFY_DEBUG !== undefined)
-      require("node:fs").appendFileSync(
-        process.env.VIMIFY_DEBUG,
-        "H " + JSON.stringify(data) + "\n",
-      );
     if (this.exBuffer !== null) {
       this.inputEx(data);
       return;
@@ -705,6 +700,7 @@ class PromptSession {
         break;
       }
       const before = this.editor.getText();
+      const wasLeap = this.state.leap !== null;
       let next = handleKey(
         this.state,
         this.effects,
@@ -734,6 +730,9 @@ class PromptSession {
       this.state = next;
       this.writeState(next);
       this.noteChange(before);
+      // A cancel leaves the text as it was, so writeState writes nothing and
+      // the painted labels would stay on screen: ask for the repaint.
+      if (wasLeap && next.leap === null) this.redraw();
     }
     this.redoing = false;
     this.syncSearchBox();
