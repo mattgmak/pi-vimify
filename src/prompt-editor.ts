@@ -1886,9 +1886,13 @@ function runEdit(
     case "openBelow":
       if (isVisual(state)) return runAction(state, "swapEnds", effects);
       return openLine(state, state.cursor.row + 1);
+    case "openBelowNormal":
+      return openLineNormal(state, state.cursor.row + 1);
     case "openAbove":
       if (isVisual(state)) return runAction(state, "swapSides", effects);
       return openLine(state, state.cursor.row);
+    case "openAboveNormal":
+      return openLineNormal(state, state.cursor.row);
     case "replaceMode":
       return { ...state, mode: "replace", cursor: state.cursor };
     case "delete":
@@ -2096,6 +2100,13 @@ function openLine(state: State, row: number): State {
   const lines = [...state.lines];
   lines.splice(row, 0, "");
   return { ...at, lines, cursor: { row, col: 0 } };
+}
+
+/** Open a row like `openLine`, but keep NORMAL so the leader binds stay put. */
+function openLineNormal(state: State, row: number): State {
+  const lines = [...state.lines];
+  lines.splice(row, 0, "");
+  return { ...state, lines, cursor: { row, col: 0 } };
 }
 
 /** Remove `start` through `end` as characters, keeping the rows around them. */

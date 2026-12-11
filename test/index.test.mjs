@@ -6908,11 +6908,15 @@ describe("vimify", () => {
       at.wrapped.handleInput(" ");
       at.wrapped.handleInput("[");
       assert.equal(at.text(), "\n\nalpha\n", "<space>[ opens a line above");
+      at.wrapped.handleInput("x");
+      assert.equal(at.text(), "\n\nalpha\n", "<space>[ stays in NORMAL");
       at.leave();
       at.press("fileStart");
       at.wrapped.handleInput(" ");
       at.wrapped.handleInput("]");
       assert.equal(at.text(), "\n\n\nalpha\n", "<space>] opens a line below");
+      at.wrapped.handleInput("x");
+      assert.equal(at.text(), "\n\n\nalpha\n", "<space>] stays in NORMAL");
     });
 
     test(":q quits an empty draft", () => {
