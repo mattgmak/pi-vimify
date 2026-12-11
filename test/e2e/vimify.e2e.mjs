@@ -570,7 +570,7 @@ describe("leap", () => {
     await sleep(400);
     assert.match(
       s().capture(),
-      /sebra febra,
+      /sebra febra/,
       "off screen: " + JSON.stringify(s().capture().slice(-400)),
     );
     s().send("Escape", "Escape", "Escape", "Escape", "Escape");
