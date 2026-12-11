@@ -8654,7 +8654,10 @@ describe("vimify", () => {
         { row: 0, col: 0 },
         "am",
       );
-      assert.ok(inner.some((m) => m.col === 13), "word-internal match");
+      assert.ok(
+        inner.some((m) => m.col === 12),
+        "word-internal match",
+      );
       const upper = findLeapMatches(
         ["alpha beta gamma"],
         { row: 0, col: 0 },
@@ -8666,7 +8669,10 @@ describe("vimify", () => {
         { row: 0, col: 0 },
         "ph",
       );
-      assert.ok(lower.some((m) => m.col === 2), "lowercase folds case");
+      assert.ok(
+        lower.some((m) => m.col === 2),
+        "lowercase folds case",
+      );
     });
 
     test("labels paint bold red, as vim's LeapLabels", () => {
