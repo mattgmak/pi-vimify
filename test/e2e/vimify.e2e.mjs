@@ -476,7 +476,7 @@ describe("leap", () => {
     // Autojump moves the cursor to the first match and the safe label set
     // skips it, so the second match carries the first safe label.
     s().waitUntil(
-      () => text(s()) === "foo bar sbaz",
+      () => text(s()) === "foo bar saz",
       "the leap labels on the matches",
     );
     assert.match(

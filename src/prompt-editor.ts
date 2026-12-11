@@ -939,8 +939,8 @@ class PromptSession {
       const start = index === 0 ? padding + markerCols : padding;
       for (const label of labels) {
         const col = start + label.pos.col - segment.startCol;
-        const painted = insertCell(line, col, paintLeapLabel(label.label));
-        if (painted !== undefined) line = painted;
+        if (label.label !== "")
+          line = replaceCell(line, col, paintLeapLabel(label.label)) ?? line;
       }
       out[index + 1] = line;
     }
@@ -2907,37 +2907,6 @@ function replaceCell(
       const width = visibleWidth(segment);
       if (!done && at <= col && col < at + width) {
         out += text;
-        done = true;
-      } else {
-        out += segment;
-      }
-      at += width;
-    }
-  };
-  for (const match of line.matchAll(ESCAPE)) {
-    if (match.index > last) draw(line.slice(last, match.index));
-    out += match[0];
-    last = match.index + match[0].length;
-  }
-  if (last < line.length) draw(line.slice(last));
-  return done ? out : undefined;
-}
-
-/** Put `text` in front of the grapheme at `col`, keeping the grapheme. */
-function insertCell(
-  line: string,
-  col: number,
-  text: string,
-): string | undefined {
-  let out = "";
-  let at = 0;
-  let done = false;
-  let last = 0;
-  const draw = (chunk: string): void => {
-    for (const { segment } of GRAPHEMES.segment(chunk)) {
-      const width = visibleWidth(segment);
-      if (!done && at <= col && col < at + width) {
-        out += text + segment;
         done = true;
       } else {
         out += segment;
