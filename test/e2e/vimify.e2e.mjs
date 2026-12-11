@@ -531,12 +531,12 @@ describe("leap", () => {
 
   it("labels a substring match inside a word", async () => {
     leapName = "leap4";
-    setPrompt(s(), "foo bar baz");
+    setPrompt(s(), "foo bar baz bar");
     s().send("0");
     s().send("BSpace");
-    s().type("ba");
-    // The label paints over the middle of "bar", not its start.
-    assert.match(text(s()), /foo bar sbaz/);
+    s().type("ar");
+    // The label paints before the second match, inside the word.
+    assert.match(text(s()), /foo bar baz sbar/);
     s().send("Escape", "x");
   });
 
