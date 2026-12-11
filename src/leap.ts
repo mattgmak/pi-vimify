@@ -18,14 +18,22 @@ export interface LeapTarget {
 export interface LeapWaiting {
   readonly pattern: string;
   readonly targets: readonly LeapTarget[];
+  /** True once the pattern holds its full length and labels are painted. */
+  readonly complete: boolean;
   /** The operator to run over [origin, target], or null for a plain jump. */
   readonly operator: Action | null;
   /** Where the cursor stood when the session opened. */
   readonly origin: Pos | null;
 }
 
-/** Label keys in leap.nvim's own order, its `opts.labels` lowercase half. */
-export const LEAP_LABEL_KEYS = "sfnjklhodweimbuyvrgtaqpcxz";
+/**
+ * Label keys in leap.nvim's own order: `opts.labels`, the lowercase half,
+ * the uppercase half, and the `?` fallback.
+ */
+export const LEAP_LABEL_KEYS =
+  "sfnjklhodweimbuyvrgtaqpcxzSFNJKLHODWEIMBUYVRGTAQPCXZ?";
+/** `opts.safe_labels`: the reduced set leap.nvim uses when it autojumps. */
+export const LEAP_SAFE_LABELS = "sfnut/SFNLHMUGTZ?";
 
 /** Bold red foreground, the look of vim's `LeapLabels` highlight. */
 const LEAP_LABEL_ON = "\x1b[1;31m";
@@ -75,49 +83,34 @@ export function findLeapMatches(
     starts.push(offset);
     offset += line.length + 1;
   }
-  const cursorAbs =
-    cursor.row < starts.length
-      ? (starts[cursor.row] ?? 0) + cursor.col
-      : Number.POSITIVE_INFINITY;
   const found: { pos: Pos; rank: number }[] = [];
   for (let row = 0; row < lines.length; row++) {
     const text = fold(lines[row] ?? "");
     for (const { segment, index } of GRAPHEMES.segment(lines[row] ?? "")) {
       if (fold(segment) !== needle[0]) continue;
       if (text.slice(index, index + pattern.length) !== needle) continue;
-      const abs = (starts[row] ?? 0) + index;
-      if (abs === cursorAbs) continue;
-      // leap.nvim rank: euclidean distance at a 0.3 grid aspect, minus a
-      // 999 bonus for the cursor's row and another 999 for rows ahead.
-      const dy = row - cursor.row;
-      const dx = (index - cursor.col) * 0.3;
-      let rank = Math.sqrt(dx * dx + dy * dy);
-      if (row === cursor.row) {
-        rank -= 999;
-        if (index > cursor.col) rank -= 999;
-      }
-      found.push({ pos: { row, col: index }, rank });
+      // leap.nvim walks the buffer with searchpos, so matches keep buffer
+      // order and the match under the cursor stays in the list.
+      found.push({ pos: { row, col: index }, rank: 0 });
     }
   }
-  return found
-    .sort((a, b) =>
-      a.rank !== b.rank
-        ? a.rank - b.rank
-        : a.pos.row !== b.pos.row
-          ? a.pos.row - b.pos.row
-          : a.pos.col - b.pos.col,
-    )
-    .map((entry) => entry.pos);
+  return found.map((entry) => entry.pos);
 }
 
 /**
- * Attach one label per match, nearest first. Beyond `LEAP_LABEL_KEYS.length`
- * matches the extra candidates stay unreachable, the same cap hop applies.
+ * Attach one label per match in buffer order. When the session autojumps,
+ * leap.nvim shifts the label map by one and drops the first target's label.
+ * The safe label set then starts at the second target.
  */
-export function assignLabels(matches: readonly Pos[]): LeapTarget[] {
-  return matches
-    .slice(0, LEAP_LABEL_KEYS.length)
-    .map((pos, index) => ({ pos, label: LEAP_LABEL_KEYS[index] ?? "" }));
+export function assignLabels(
+  matches: readonly Pos[],
+  autojump: boolean,
+): LeapTarget[] {
+  const keys = autojump ? LEAP_SAFE_LABELS : LEAP_LABEL_KEYS;
+  return matches.map((pos, index) => ({
+    pos,
+    label: autojump ? (keys[index - 1] ?? "") : (keys[index] ?? ""),
+  }));
 }
 
 /** The target a key selects, or undefined when the key is not a label. */

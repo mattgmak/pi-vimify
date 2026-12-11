@@ -22,6 +22,7 @@ import {
   findLeapLabel,
   findLeapMatches,
   LEAP_PATTERN_LENGTH,
+  LEAP_SAFE_LABELS,
   type LeapTarget,
   type LeapWaiting,
   nextLeapPattern,
@@ -323,12 +324,20 @@ function takeRegisterKey(state: State, token: string): State {
 }
 
 function openLeap(state: State, operator: Action | null): LeapWaiting {
-  return { pattern: "", targets: [], operator, origin: state.cursor };
+  return {
+    pattern: "",
+    targets: [],
+    complete: false,
+    operator,
+    origin: state.cursor,
+  };
 }
 
 /**
  * The next key of a Leap session: a label jumps, a printable character extends
- * the pattern, Escape and any other key cancel it.
+ * the pattern, Escape and any other key cancel it. Once the pattern is full,
+ * Enter and Backspace walk the target list. Any other key ends the session
+ * and comes back, the way leap.nvim feeds an unknown key back to Vim.
  */
 function takeLeapKey(
   state: State,
@@ -344,12 +353,38 @@ function takeLeapKey(
     return { ...state, leap: null };
   const target = findLeapLabel(waiting.targets, token);
   if (target !== undefined)
-    return applyLeap(bare, effects, waiting, target, operate);
+    // A label jump ends the session and clears every label, like leap.nvim.
+    return {
+      ...applyLeap(bare, effects, waiting, target, operate),
+      leap: null,
+    };
   const char = typedChar(token);
   if (char === null) return { ...state, leap: null };
-  // leap.nvim fixes the pattern at two chars: a third char is only a label
-  // key, and the label step above already handled those.
-  if (waiting.pattern.length >= LEAP_PATTERN_LENGTH) return state;
+  if (waiting.complete) {
+    if (token === "enter" || token === "backspace") {
+      const delta = token === "enter" ? 1 : -1;
+      const idx = waiting.targets.findIndex(
+        (entry) =>
+          entry.pos.row === state.cursor.row &&
+          entry.pos.col === state.cursor.col,
+      );
+      const next =
+        waiting.targets[
+          ((idx < 0 ? 0 : idx) + delta + waiting.targets.length) %
+            waiting.targets.length
+        ];
+      if (next === undefined) return state;
+      return {
+        ...state,
+        cursor: next.pos,
+        leap: {
+          ...waiting,
+          targets: waiting.targets.map((entry) => ({ ...entry, label: "" })),
+        },
+      };
+    }
+    return { ...bare, refeedToken: token };
+  }
   const pattern = nextLeapPattern(
     waiting.pattern,
     char,
@@ -357,25 +392,30 @@ function takeLeapKey(
     state.cursor,
   );
   if (pattern === undefined) return bare;
-  const targets = assignLabels(
-    findLeapMatches(state.lines, state.cursor, pattern),
-  );
-  // leap.nvim autojumps to the best target once the pattern is complete and
-  // keeps the labels, so every other match stays jumpable. A lone match has
-  // no label to keep: jump at once and end the session.
-  if (pattern.length >= LEAP_PATTERN_LENGTH && targets.length > 0) {
+  if (pattern.length < LEAP_PATTERN_LENGTH)
+    return { ...state, leap: { ...waiting, pattern, targets: [] } };
+  const matches = findLeapMatches(state.lines, state.cursor, pattern);
+  if (matches.length === 0) return bare;
+  // leap.nvim autojumps only while the safe label set can cover every
+  // needed label, and a lone match jumps at once with no label at all.
+  const autojump = matches.length - 1 <= LEAP_SAFE_LABELS.length;
+  const targets = assignLabels(matches, autojump);
+  if (matches.length === 1) {
+    const only = targets[0];
+    if (only !== undefined)
+      return applyLeap(bare, effects, waiting, only, operate);
+    return bare;
+  }
+  if (autojump) {
     const first = targets[0];
-    if (first !== undefined) {
-      if (targets.length === 1)
-        return applyLeap(bare, effects, waiting, first, operate);
+    if (first !== undefined)
       return {
         ...state,
-        cursor: { row: first.row, col: first.col },
-        leap: { ...waiting, pattern, targets },
+        cursor: first.pos,
+        leap: { ...waiting, pattern, targets, complete: true },
       };
-    }
   }
-  return { ...state, leap: { ...waiting, pattern, targets } };
+  return { ...state, leap: { ...waiting, pattern, targets, complete: true } };
 }
 
 /** Jump to a label, or run the session's operator over [origin, target]. */

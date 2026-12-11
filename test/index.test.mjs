@@ -8634,10 +8634,13 @@ describe("vimify", () => {
       const matches = findLeapMatches(["alpha beta"], { row: 0, col: 0 }, "b");
       assert.equal(matches.length, 1);
       assert.deepEqual(matches[0], { row: 0, col: 6 });
-      const labeled = assignLabels([
-        { row: 0, col: 0 },
-        { row: 0, col: 6 },
-      ]);
+      const labeled = assignLabels(
+        [
+          { row: 0, col: 0 },
+          { row: 0, col: 6 },
+        ],
+        false,
+      );
       assert.equal(labeled[0].label, LEAP_LABEL_KEYS[0]);
       assert.equal(labeled[1].label, LEAP_LABEL_KEYS[1]);
       assert.equal(findLeapLabel(labeled, LEAP_LABEL_KEYS[1]).pos.col, 6);
@@ -8694,18 +8697,21 @@ describe("vimify", () => {
 
     test("the leap session survives label jumps and ends on escape", () => {
       const keys = compilePrompt();
-      let st = hit(createState(["foo bar baz nar jaz kar"]), "backspace", keys);
+      let st = hit(createState(["foo bar baz bar baz"]), "backspace", keys);
       st = hit(st, "a", keys);
       st = hit(st, "r", keys);
-      assert.ok(st.leap !== null, "the pattern opens the session");
-      const label = st.leap.targets[0].label;
+      assert.ok(
+        st.leap !== null && st.leap.complete,
+        "the pattern opens the session",
+      );
+      const label = st.leap.targets.find((entry) => entry.label !== "")?.label;
+      assert.ok(label !== undefined, "a labeled target exists");
       st = hit(st, label, keys);
-      assert.ok(st.leap !== null, "a label jump keeps the session");
-      st = hit(st, "escape", keys);
+      assert.equal(st.leap, null, "a label jump ends the session");
+      st = hit(st, "backspace", keys);
       st = hit(st, "a", keys);
       st = hit(st, "r", keys);
       assert.equal(hit(st, "alt+x", keys).leap, null);
-      assert.equal(st.leap, null, "escape ends the session");
     });
 
     test("config defaults leap on and validates the option", () => {

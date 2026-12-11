@@ -473,12 +473,12 @@ describe("leap", () => {
     s().send("0");
     s().send("BSpace");
     s().type("ba");
-    // The bar paints every label over the matches before any jump key arrives.
+    // Autojump moves the cursor to the first match and the safe label set
+    // skips it, so the second match carries the first safe label.
     s().waitUntil(
-      () => text(s()) === "foo sar faz",
+      () => text(s()) === "foo bar sbaz",
       "the leap labels on the matches",
     );
-    const mark = s().raw().length;
     assert.match(
       s().raw(),
       /\x1b\[1;31ms\x1b\[22m\x1b\[39m/,
@@ -486,20 +486,8 @@ describe("leap", () => {
     );
     s().send("s");
     await sleep(300);
-    const afterJump = s().raw().slice(mark);
-    assert.match(
-      afterJump,
-      /\x1b\[1;31m/,
-      "the labels stay painted after a label jump",
-    );
-    s().send("f");
-    await sleep(300);
-    assert.match(
-      s().raw().slice(mark),
-      /\x1b\[1;31m/,
-      "the labels stay painted after the second jump",
-    );
-    s().send("Escape", "Escape", "Escape", "Escape", "Escape");
+    assert.equal(text(s()), "foo bar baz", "a label jump clears the labels");
+    s().send("Escape", "x");
     s().waitForNormal();
     sleep(150);
   });
@@ -532,7 +520,7 @@ describe("leap", () => {
     setPrompt(s(), "foo bar baz");
     s().send("0");
     s().send("BSpace");
-    s().type("ar");
+    s().type("ba");
     await sleep(300);
     s().send("Escape", "Escape", "Escape");
     await sleep(300);
@@ -546,7 +534,7 @@ describe("leap", () => {
     setPrompt(s(), "foo bar baz");
     s().send("0");
     s().send("BSpace");
-    s().type("ar");
+    s().type("ba");
     // The label paints over the middle of "bar", not its start.
     assert.match(text(s()), /foo b.r b.z/);
     s().send("Escape", "x");
@@ -557,7 +545,7 @@ describe("leap", () => {
     leapName = "leap5";
     s().send("0");
     s().send("BSpace");
-    s().type("ar");
+    s().type("ba");
     const before = text(s());
     assert.ok(
       before !== "foo bar baz",
@@ -573,16 +561,20 @@ describe("leap", () => {
     setPrompt(s(), "foo bar baz");
     s().send("0");
     s().send("BSpace");
-    s().type("ar");
+    s().type("ba");
     await sleep(300);
     const first = text(s());
     assert.notEqual(first, "foo bar baz", "the pattern paints labels");
     s().send("Escape", "Escape", "Escape", "Escape", "Escape");
     s().send("$");
     s().send("BSpace");
-    s().type("ar");
+    s().type("ba");
     await sleep(300);
-    assert.notEqual(text(s()), first, "a match behind the cursor still labels");
+    assert.notEqual(
+      text(s()),
+      "foo bar baz",
+      "a match behind the cursor still labels",
+    );
     s().send("Escape", "Escape", "Escape", "Escape", "Escape");
     s().waitForNormal();
     sleep(150);

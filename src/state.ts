@@ -222,6 +222,8 @@ export interface State {
   readonly surround: SurroundWaiting | null;
   /** A live Leap session, or null when none is open. */
   readonly leap: LeapWaiting | null;
+  /** A leap key leap.nvim feeds back after the session ends. */
+  readonly refeedToken: string | null;
   /** Whether the quote key waits for a register name. */
   readonly registerWaiting: boolean;
   /** The register name chosen for the pending operator, or null for unnamed. */
@@ -351,6 +353,7 @@ export function createState(
     operatorKeys: [],
     surround: null,
     leap: null,
+    refeedToken: null,
     registerWaiting: false,
     registerName: null,
     charWaiting: null,
@@ -457,6 +460,7 @@ export function clearOperator(state: State): State {
     replaceWaiting: null,
     surround: null,
     leap: null,
+    refeedToken: null,
     registerWaiting: false,
     registerName: null,
     count: null,
