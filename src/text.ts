@@ -1027,7 +1027,9 @@ function numberObject(
   const re = /[0-9][0-9_]*(?:\.[0-9_]+)?/g;
   let match: RegExpExecArray | null;
   let forward: RegExpExecArray | null = null;
-  while ((match = re.exec(line)) !== null) {
+  for (;;) {
+    match = re.exec(line);
+    if (match === null) break;
     const end = match.index + match[0].length;
     if (cur.col >= match.index && cur.col <= end)
       return numberRange(line, cur.row, match.index, end, around);
@@ -1052,7 +1054,11 @@ function lastMatch(line: string): RegExpExecArray | null {
   const re = /[0-9][0-9_]*(?:\.[0-9_]+)?/g;
   let found: RegExpExecArray | null = null;
   let match: RegExpExecArray | null;
-  while ((match = re.exec(line)) !== null) found = match;
+  for (;;) {
+    match = re.exec(line);
+    if (match === null) break;
+    found = match;
+  }
   return found;
 }
 

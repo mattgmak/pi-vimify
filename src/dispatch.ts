@@ -354,8 +354,12 @@ function takeLeapKey(
   );
   // A lone match jumps at once, like leap.nvim's jump_on_input default, but
   // only once the pattern is complete: a short pattern must keep its labels.
-  if (targets.length === 1 && pattern.length >= LEAP_PATTERN_LENGTH) {
-    return applyLeap(bare, effects, waiting, targets[0]!, operate, false);
+  if (
+    targets.length === 1 &&
+    pattern.length >= LEAP_PATTERN_LENGTH &&
+    targets[0] !== undefined
+  ) {
+    return applyLeap(bare, effects, waiting, targets[0], operate, false);
   }
   return { ...state, leap: { ...waiting, pattern, targets } };
 }
