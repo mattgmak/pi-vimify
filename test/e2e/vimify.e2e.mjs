@@ -132,7 +132,11 @@ describe("prompt marker, padding cell, cursor shape and increment", () => {
     assert.equal(lastCursorShape(s().raw()), "bar", "INSERT asks for a bar");
     // The pad left of the word sits inside the paint, so it carries the
     // indicator's own block instead of a plain space.
-    assert.match(s().raw(), /\x1b\[30;48;5;2m INSERT\x1b\[39;49m/, "pad inside the block");
+    assert.match(
+      s().raw(),
+      /\x1b\[30;48;5;2m INSERT\x1b\[39;49m/,
+      "pad inside the block",
+    );
     assert.doesNotMatch(
       s().capture(),
       / {2,}INSERT\s*$/mu,
@@ -223,19 +227,23 @@ describe("editing", () => {
     s().send("l");
     s().send("l");
     s().send("l");
-    assert.match(s().raw(), /\x1b\[48;5;24m/, "selection carries its own background");
+    assert.match(
+      s().raw(),
+      /\x1b\[48;5;24m/,
+      "selection carries its own background",
+    );
     s().send("Escape");
     s().waitForMarker("N");
   });
 
   it("selects a quote run with iq", () => {
-    setPrompt(s(), "say \"hi\" now");
+    setPrompt(s(), 'say "hi" now');
     s().send("0");
     for (let i = 0; i < 5; i++) s().send("l");
     s().send("d");
     s().send("i");
     s().send("q");
-    s().waitUntil(() => text(s()) === "say \"\" now", "iq deletes the quote run");
+    s().waitUntil(() => text(s()) === 'say "" now', "iq deletes the quote run");
   });
 
   it("wraps a selection with lowercase s and leaves NORMAL", () => {
@@ -263,8 +271,20 @@ describe("editing", () => {
     s().send("$");
     s().send("s", "a", "i", "w", "(");
     s().waitUntil(
+      () => text(s()) === "say hi ( now )",
+      "an opening bracket keeps inner space",
+    );
+    s().send("Escape");
+    s().waitForMarker("N");
+  });
+
+  it("wraps the word under the caret with a closing bracket", () => {
+    setPrompt(s(), "say hi now");
+    s().send("$");
+    s().send("s", "a", "i", "w", ")");
+    s().waitUntil(
       () => text(s()) === "say hi (now)",
-      "ysiw wraps the last word",
+      "a closing bracket keeps no inner space",
     );
     s().send("Escape");
     s().waitForMarker("N");
@@ -429,7 +449,7 @@ describe("leap", () => {
       leap: true,
     });
 
-  it("paints every label of a two-character pattern and jumps on one", () => {
+  it("paints every label of a two-character pattern and jumps on one", async () => {
     setPrompt(s(), "foo bar baz");
     s().send("0");
     s().send("BSpace");
@@ -445,24 +465,29 @@ describe("leap", () => {
       "labels paint bold red, as LeapLabels",
     );
     s().send("s");
-    // The jump lands on the "b" of "bar", which `x` then deletes.
-    s().send("x");
-    s().waitUntil(() => text(s()) === "foo ar baz", "the label key jumps");
+    // The jump lands on the "b" of "bar"; the session stays, so the second
+    // label still jumps, to the "b" of "baz".
+    s().send("d");
+    // The open session eats the first x as a pattern char; the second deletes
+    // the jumped "b" of "baz".
+    s().send("x", "x");
+    s().waitUntil(() => text(s()) === "foo bar az", "the label key jumps");
   });
 
-  it("jumps at once when the pattern has a single match", () => {
+  it("jumps at once when the pattern has a single match", async () => {
     setPrompt(s(), "hello world");
     s().send("0");
     s().send("g", "h");
     // jump_on_input: one match jumps on the pattern key, no label session.
-    s().type("w");
+    s().type("wo");
     assert.doesNotMatch(
       s().capture(),
       /\x1b\[1;31m/,
       "no label paints for a lone match",
     );
+    // The lone match jumps and the session ends, so one x deletes the jumped
+    // "w".
     s().send("x");
-    // A waiting session would eat the x as a pattern char and keep the text.
     s().waitUntil(
       () => text(s()) === "hello orld",
       "x deletes the jumped char",

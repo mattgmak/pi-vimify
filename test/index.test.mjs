@@ -71,7 +71,6 @@ import {
 import { MarksFinder } from "../src/marks.ts";
 import { markerPaint, markerWidth, paintMarker } from "../src/mode-marker.ts";
 import {
-  borderPaint,
   enterInsert,
   enterInsertAfter,
   installPromptEntry,
@@ -1096,37 +1095,6 @@ describe("vimify", () => {
         action: "putAfter",
         pending: [],
       });
-    });
-
-    test("vimify.opts.insertBorder takes palette tokens or colour values", () => {
-      assert.deepEqual(
-        readConfig({
-          vimify: {
-            opts: { insertBorder: { top: "warning", bottom: "#abcdef" } },
-          },
-        }).insertBorder,
-        { top: "warning", bottom: "#abcdef" },
-        "a token and a literal are both settings",
-      );
-      assert.deepEqual(
-        readConfig({ vimify: { opts: { insertBorder: { top: "warning" } } } })
-          .insertBorder,
-        { top: "warning", bottom: readConfig({}).insertBorder.bottom },
-        "one line keeps its default",
-      );
-      for (const bad of [
-        "thinkingMedium",
-        null,
-        { top: "#123456", middle: "#abcdef" },
-        { top: "#xyz" },
-        { top: "not a token" },
-      ]) {
-        assert.throws(
-          () => readConfig({ vimify: { opts: { insertBorder: bad } } }),
-          /vimify\.opts\.insertBorder/,
-          JSON.stringify(bad),
-        );
-      }
     });
 
     test("thinking starts folded only when Pi's setting says so", () => {
@@ -6602,10 +6570,7 @@ describe("vimify", () => {
           textwidth: options.textwidth,
           changeWritesRegister: options.changeWritesRegister,
           autowrap: options.autowrap,
-          borderTop: options.borderTop,
-          borderBottom: options.borderBottom,
           promptMarker: options.promptMarker,
-          borderSync: options.borderSync,
           labelSync: options.labelSync,
           labelSide: options.labelSide,
           externalEditor: options.externalEditor,
@@ -6688,44 +6653,6 @@ describe("vimify", () => {
       at.type(" gamma");
       assert.equal(at.text(), "alpha bet gamma");
       assert.deepEqual(at.cursor(), { line: 0, col: 15 });
-    });
-
-    test("INSERT paints the bar's two borders, NORMAL keeps Pi's colour", () => {
-      const top = (text) => `T${text}t`;
-      const bottom = (text) => `B${text}b`;
-      const at = open({ borderTop: top, borderBottom: bottom });
-      const rule = "─".repeat(10);
-
-      const inserted = at.editor.render(10);
-      assert.equal(inserted[0], `T${rule}t`, "upper line");
-      assert.equal(inserted.at(-1), `B${rule}b`, "lower line");
-
-      at.leave();
-      const normal = at.editor.render(10);
-      assert.equal(normal[0], rule, "Pi's own colour is back");
-      assert.equal(normal.at(-1), rule);
-    });
-
-    test("borderPaint reads a palette token, then a colour value", () => {
-      const theme = {
-        colors: { thinkingMedium: { kind: "rgb", r: 97, g: 133, b: 204 } },
-        style: (text, { fg }) => `[${fg.r},${fg.g},${fg.b}]${text}`,
-      };
-      assert.equal(
-        borderPaint(theme, "top", "thinkingMedium")("x"),
-        "[97,133,204]x",
-        "the theme's own medium-thinking colour",
-      );
-      assert.equal(
-        borderPaint(theme, "top", "#0000ff")("x"),
-        "[0,0,255]x",
-        "a literal bypasses the palette",
-      );
-      assert.throws(
-        () => borderPaint(theme, "bottom", "orange"),
-        /vimify\.opts\.insertBorder\.bottom/,
-        "an unknown token names the line",
-      );
     });
 
     test("normal mode moves the caret with the reader's motions", () => {
@@ -8672,12 +8599,13 @@ describe("vimify", () => {
 
     test("surroundAdd wraps a range in the pair the character names", () => {
       const state = at("hello", 2);
-      const next = surroundAdd(
-        state,
-        { start: { row: 0, col: 0 }, end: { row: 0, col: 4 }, linewise: false },
-        "(",
-      );
-      assert.equal(next.lines[0], "(hello)");
+      const range = {
+        start: { row: 0, col: 0 },
+        end: { row: 0, col: 4 },
+        linewise: false,
+      };
+      assert.equal(surroundAdd(state, range, "(").lines[0], "( hello )");
+      assert.equal(surroundAdd(state, range, ")").lines[0], "(hello)");
     });
 
     test("a letter that names no pair adds nothing", () => {
@@ -8817,21 +8745,10 @@ describe("vimify", () => {
   });
 
   describe("border and label paint policy", () => {
-    test("the defaults keep INSERT/REPLACE borders and the paired label", () => {
+    test("the defaults keep the paired label", () => {
       const config = readConfig({});
-      assert.equal(config.borderSync.insert, "thinking");
-      assert.equal(config.borderSync.normal, "host");
       assert.equal(config.labelSync.normal, "mode");
       assert.equal(config.labelSide, "both");
-    });
-
-    test("borderSync rejects an unknown mode and value", () => {
-      assert.throws(() =>
-        readConfig({ vimify: { opts: { borderSync: { foo: "mode" } } } }),
-      );
-      assert.throws(() =>
-        readConfig({ vimify: { opts: { borderSync: { normal: "pink" } } } }),
-      );
     });
 
     test("labelSide accepts left, right or both", () => {
@@ -9035,12 +8952,20 @@ describe("vimify", () => {
       );
       assert.deepEqual(
         textObject(lines, [], { row: 1, col: 7 }, "inner", "number"),
-        { start: { row: 1, col: 6 }, end: { row: 1, col: 10 }, linewise: false },
+        {
+          start: { row: 1, col: 6 },
+          end: { row: 1, col: 10 },
+          linewise: false,
+        },
         "in covers the digits",
       );
       assert.deepEqual(
         textObject(lines, [], { row: 1, col: 6 }, "outer", "number"),
-        { start: { row: 1, col: 6 }, end: { row: 1, col: 10 }, linewise: false },
+        {
+          start: { row: 1, col: 6 },
+          end: { row: 1, col: 10 },
+          linewise: false,
+        },
         "an keeps the digits when no sign precedes",
       );
       assert.deepEqual(

@@ -73,8 +73,7 @@ export function markerPaint(
   _theme: Theme,
   _labelSync?: Partial<Record<Mode, SurfaceSync>>,
 ): MarkerPaint {
-  return (mode, text) =>
-    `\x1b[30;48;5;${MODE_BG[mode]}m${text}\x1b[39;49m`;
+  return (mode, text) => `\x1b[30;48;5;${MODE_BG[mode]}m${text}\x1b[39;49m`;
 }
 
 /** The token a label policy paints with. */

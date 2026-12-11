@@ -93,26 +93,6 @@ export const DEFAULT_UPPERCASE_REDO = false;
 /** Whether Visual `p` puts before the selection, as Neovim's `p` to `P` does. */
 export const DEFAULT_VISUAL_PUT_BEFORE = false;
 
-/**
- * The prompt bar's border lines in INSERT mode, `vimify.opts.insertBorder`: the
- * palette's `thinkingMedium` colour above and below until one is set.
- */
-export const DEFAULT_INSERT_BORDER = {
-  top: "thinkingMedium",
-  bottom: "thinkingMedium",
-} as const;
-
-/** Colours the prompt bar's upper and lower border lines in INSERT mode. */
-export interface InsertBorder {
-  /**
-   * The upper line: a theme token such as `thinkingMedium`, or a colour value
-   * such as `#6185cc` or `oklch(...)`.
-   */
-  readonly top: string;
-  /** The lower line; it may differ from the upper one. */
-  readonly bottom: string;
-}
-
 /** Where a surface gets its colour: Pi's own, the mode's, or the thinking colour. */
 export type SurfaceSync = "host" | "mode" | "thinking";
 
@@ -122,22 +102,8 @@ export type SurfaceSync = "host" | "mode" | "thinking";
  */
 export type LabelSide = "left" | "right" | "both";
 
-/** The border paint policy for each mode, `vimify.opts.borderSync`. */
-export type BorderSyncMap = Partial<Record<Mode, SurfaceSync>>;
-
 /** The label paint policy for each mode, `vimify.opts.labelSync`. */
 export type LabelSyncMap = Partial<Record<Mode, SurfaceSync>>;
-
-/** The default border policy: only INSERT and REPLACE paint, in the thinking colour. */
-export const DEFAULT_BORDER_SYNC: Record<Mode, SurfaceSync> = {
-  normal: "host",
-  insert: "thinking",
-  replace: "thinking",
-  search: "host",
-  visual: "host",
-  "visual-line": "host",
-  "visual-block": "host",
-};
 
 /** The default label policy: every mode paints its marker in the mode colour. */
 export const DEFAULT_LABEL_SYNC: Record<Mode, SurfaceSync> = {
@@ -833,10 +799,6 @@ export interface Config {
   readonly visualPutBefore: boolean;
   /** Columns Pi pads every transcript row with, from its `outputPad` setting. */
   readonly pad: number;
-  /** The prompt bar's upper and lower border colours in INSERT mode. */
-  readonly insertBorder: InsertBorder;
-  /** Per-mode border paint policy, `vimify.opts.borderSync`. */
-  readonly borderSync: Record<Mode, SurfaceSync>;
   /** Per-mode label paint policy, `vimify.opts.labelSync`. */
   readonly labelSync: Record<Mode, SurfaceSync>;
   /** Side of the bar the mode label draws on. */
@@ -870,8 +832,6 @@ const OPTS = [
   "changeWritesRegister",
   "uppercaseRedo",
   "visualPutBefore",
-  "insertBorder",
-  "borderSync",
   "labelSync",
   "labelSide",
 ] as const;
@@ -1250,7 +1210,6 @@ export interface Opts {
   readonly uppercaseRedo: boolean;
   /** Whether Visual `p` puts before the selection. */
   readonly visualPutBefore: boolean;
-  readonly insertBorder: InsertBorder;
 }
 
 /**
@@ -1299,8 +1258,6 @@ export function readSettings(settings: unknown): Settings {
         changeWritesRegister: DEFAULT_CHANGE_WRITES_REGISTER,
         uppercaseRedo: DEFAULT_UPPERCASE_REDO,
         visualPutBefore: DEFAULT_VISUAL_PUT_BEFORE,
-        insertBorder: { ...DEFAULT_INSERT_BORDER },
-        borderSync: { ...DEFAULT_BORDER_SYNC },
         labelSync: { ...DEFAULT_LABEL_SYNC },
         labelSide: DEFAULT_LABEL_SIDE,
       },
@@ -1356,8 +1313,6 @@ export function readSettings(settings: unknown): Settings {
       ),
       uppercaseRedo: uppercaseRedoSetting(opts.uppercaseRedo),
       visualPutBefore: visualPutBeforeSetting(opts.visualPutBefore),
-      insertBorder: insertBorderSetting(opts.insertBorder),
-      borderSync: borderSyncSetting(opts.borderSync),
       labelSync: labelSyncSetting(opts.labelSync),
       labelSide: labelSideSetting(opts.labelSide),
     },
@@ -1430,8 +1385,6 @@ export function compileConfig(settings: Settings): Config {
     changeWritesRegister: settings.opts.changeWritesRegister,
     uppercaseRedo: settings.opts.uppercaseRedo,
     visualPutBefore: settings.opts.visualPutBefore,
-    insertBorder: settings.opts.insertBorder,
-    borderSync: settings.opts.borderSync,
     labelSync: settings.opts.labelSync,
     labelSide: settings.opts.labelSide,
     keys: {
@@ -1668,44 +1621,6 @@ function visualPutBeforeSetting(value: unknown): boolean {
   return value;
 }
 
-/** `vimify.opts.insertBorder`: the prompt bar's two border colours in INSERT. */
-function insertBorderSetting(value: unknown): InsertBorder {
-  if (value === undefined) return { ...DEFAULT_INSERT_BORDER };
-  if (!isRecord(value)) {
-    throw new Error(`${SETTINGS_KEY}.opts.insertBorder must be an object`);
-  }
-  for (const name of Object.keys(value)) {
-    if (name !== "top" && name !== "bottom") {
-      throw new Error(
-        `${SETTINGS_KEY}.opts.insertBorder.${name}: not a setting (top, bottom)`,
-      );
-    }
-  }
-  return {
-    top: borderColorSetting("top", value.top),
-    bottom: borderColorSetting("bottom", value.bottom),
-  };
-}
-
-/** One border colour: a theme token, or a value `parseColor` reads. */
-function borderColorSetting(name: "top" | "bottom", value: unknown): string {
-  if (value === undefined) return DEFAULT_INSERT_BORDER[name];
-  if (
-    typeof value !== "string" ||
-    (literalColor(value) === undefined && !isThemeToken(value))
-  ) {
-    throw new Error(
-      `${SETTINGS_KEY}.opts.insertBorder.${name}: ${JSON.stringify(value)} is not a theme token or a colour`,
-    );
-  }
-  return value;
-}
-
-/** Whether `value` is spelled like a theme token; the active theme resolves it. */
-function isThemeToken(value: string): boolean {
-  return /^[A-Za-z][A-Za-z0-9]*$/.test(value);
-}
-
 const SURFACE_SYNCS: readonly SurfaceSync[] = ["host", "mode", "thinking"];
 const MODE_NAMES: readonly Mode[] = [
   "normal",
@@ -1719,7 +1634,7 @@ const MODE_NAMES: readonly Mode[] = [
 
 /** Merge a per-mode paint-policy map over its defaults. */
 function surfaceSyncSetting(
-  name: "borderSync" | "labelSync",
+  name: "labelSync",
   value: unknown,
   defaults: Record<Mode, SurfaceSync>,
 ): Record<Mode, SurfaceSync> {
@@ -1743,11 +1658,6 @@ function surfaceSyncSetting(
     out[mode as Mode] = sync as SurfaceSync;
   }
   return out;
-}
-
-/** `vimify.opts.borderSync`: the per-mode border paint policy. */
-function borderSyncSetting(value: unknown): Record<Mode, SurfaceSync> {
-  return surfaceSyncSetting("borderSync", value, DEFAULT_BORDER_SYNC);
 }
 
 /** `vimify.opts.labelSync`: the per-mode label paint policy. */

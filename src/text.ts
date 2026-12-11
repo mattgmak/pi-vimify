@@ -960,7 +960,11 @@ function objectAt(
 }
 
 /** mini.ai's quote object: the run between the enclosing quote characters. */
-function quoteRunObject(lines: readonly string[], cur: Pos, around: boolean): TextObject | null {
+function quoteRunObject(
+  lines: readonly string[],
+  cur: Pos,
+  around: boolean,
+): TextObject | null {
   const row = lines[cur.row] ?? "";
   const QUOTES = "\"'`";
   let quote = "";
@@ -1035,7 +1039,13 @@ function numberObject(
   }
   const found = forward ?? lastMatch(line);
   if (found === null) return null;
-  return numberRange(line, cur.row, found.index, found.index + found[0].length, around);
+  return numberRange(
+    line,
+    cur.row,
+    found.index,
+    found.index + found[0].length,
+    around,
+  );
 }
 
 function lastMatch(line: string): RegExpExecArray | null {

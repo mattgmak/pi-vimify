@@ -21,6 +21,7 @@ import {
   assignLabels,
   findLeapLabel,
   findLeapMatches,
+  LEAP_PATTERN_LENGTH,
   type LeapTarget,
   type LeapWaiting,
   nextLeapPattern,
@@ -338,7 +339,7 @@ function takeLeapKey(
   if (token === "escape") return bare;
   const target = findLeapLabel(waiting.targets, token);
   if (target !== undefined)
-    return applyLeap(bare, effects, waiting, target, operate);
+    return applyLeap(bare, effects, waiting, target, operate, true);
   const char = typedChar(token);
   if (char === null) return bare;
   const pattern = nextLeapPattern(
@@ -351,10 +352,10 @@ function takeLeapKey(
   const targets = assignLabels(
     findLeapMatches(state.lines, state.cursor, pattern),
   );
-  // One match jumps at once, like leap.nvim's jump_on_input default: the
-  // label of a lone match would spend a key the user never chose.
-  if (targets.length === 1) {
-    return applyLeap(bare, effects, waiting, targets[0]!, operate);
+  // A lone match jumps at once, like leap.nvim's jump_on_input default, but
+  // only once the pattern is complete: a short pattern must keep its labels.
+  if (targets.length === 1 && pattern.length >= LEAP_PATTERN_LENGTH) {
+    return applyLeap(bare, effects, waiting, targets[0]!, operate, false);
   }
   return { ...state, leap: { ...waiting, pattern, targets } };
 }
@@ -366,10 +367,11 @@ function applyLeap(
   waiting: LeapWaiting,
   target: LeapTarget,
   operate: OperatorApplier,
+  keepSession: boolean,
 ): State {
   const moved = move(state, target.pos);
   if (waiting.operator === null || waiting.origin === null)
-    return { ...moved, leap: null };
+    return { ...moved, leap: keepSession ? waiting : null };
   const range = charRange(state.lines, waiting.origin, target.pos, true, true);
   return operate({ ...moved, leap: null }, effects, waiting.operator, range);
 }

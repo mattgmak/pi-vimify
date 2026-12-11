@@ -142,7 +142,6 @@ import {
 } from "./marks.ts";
 import { markerPaint } from "./mode-marker.ts";
 import {
-  borderPaint,
   enterInsert,
   enterInsertAfter,
   installPromptEntry,
@@ -215,14 +214,6 @@ class Vimify {
     this.record = readReaderRecord(ctx.sessionManager.getBranch());
     if (ctx.mode !== "tui") return;
     const theme = ctx.ui.theme;
-    // Resolve the colours now, so a token the theme does not know is reported
-    // as a session error rather than thrown from the deferred install.
-    const borderTop = borderPaint(theme, "top", this.config.insertBorder.top);
-    const borderBottom = borderPaint(
-      theme,
-      "bottom",
-      this.config.insertBorder.bottom,
-    );
     // Other extensions decorate the editor in their own handler; take the
     // installed one, after them, and leave the slot as they left it.
     setTimeout(() => {
@@ -241,12 +232,9 @@ class Vimify {
         leave: (request) => this.leaveFromPrompt(ctx, request),
         theme,
         style: themed(theme),
-        borderTop,
-        borderBottom,
         promptMarker: this.config.promptMarker
           ? markerPaint(theme, this.config.labelSync)
           : null,
-        borderSync: this.config.borderSync,
         labelSync: this.config.labelSync,
         labelSide: this.config.labelSide,
         externalEditor: this.config.externalEditor,

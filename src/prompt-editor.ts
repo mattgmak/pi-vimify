@@ -9,11 +9,7 @@
  * operator.
  */
 
-import {
-  CustomEditor,
-  type Theme,
-  type ThemeToken,
-} from "@earendil-works/pi-coding-agent";
+import { CustomEditor, type Theme } from "@earendil-works/pi-coding-agent";
 import { visibleWidth } from "@earendil-works/pi-tui";
 
 import { runAction } from "./actions.ts";
@@ -33,7 +29,6 @@ import {
   DEFAULT_SHIFTWIDTH,
   DEFAULT_TEXTWIDTH,
   KEY_OPTIONS,
-  literalColor,
   normalizeKey,
   promptKeymap,
   TO_TRANSCRIPT,
@@ -144,18 +139,10 @@ export interface PromptOptions {
   /** The reader's paint, so a Visual selection uses the same colors. */
   readonly style?: PaintStyle;
   /**
-   * Paint for the bar's upper and lower border lines while INSERT or REPLACE
-   * types; null keeps Pi's own colour.
-   */
-  readonly borderTop?: ((text: string) => string) | null;
-  readonly borderBottom?: ((text: string) => string) | null;
-  /**
    * Paint for the mode marker in front of the composer text, or null to keep
    * Pi's own rendering.
    */
   readonly promptMarker?: MarkerPaint | null;
-  /** Per-mode border paint policy. Defaults keep INSERT/REPLACE only. */
-  readonly borderSync?: Partial<Record<Mode, SurfaceSync>>;
   /** Per-mode label paint policy. Defaults paint every mode's marker. */
   readonly labelSync?: Partial<Record<Mode, SurfaceSync>>;
   /** Side of the bar the label draws on. Defaults to the paired `both`. */
@@ -386,12 +373,9 @@ class PromptSession {
       interrupt: options.interrupt ?? (() => {}),
       leave: options.leave ?? (() => false),
       style: options.style ?? DEFAULT_STYLE,
-      borderTop: options.borderTop ?? null,
-      borderBottom: options.borderBottom ?? null,
       promptMarker: options.promptMarker ?? null,
       externalEditor: options.externalEditor ?? false,
       filePicker: options.filePicker,
-      borderSync: options.borderSync,
       labelSync: options.labelSync,
       labelSide: options.labelSide,
       exCommand: options.exCommand ?? false,
@@ -499,21 +483,6 @@ class PromptSession {
   /** The text the bar holds, which a quit would throw away. */
   draft(): string {
     return this.editor.getText();
-  }
-
-  /** The paint for one border line in the current mode's policy, else null. */
-  borderPaint(side: "top" | "bottom"): ((text: string) => string) | null {
-    const mode = this.state.mode;
-    const policy =
-      this.options.borderSync?.[mode] ??
-      (mode === "insert" || mode === "replace" ? "thinking" : "host");
-    if (policy === "host") return null;
-    if (policy === "thinking") {
-      return this.options[side === "top" ? "borderTop" : "borderBottom"];
-    }
-    const paint = this.options.promptMarker;
-    if (paint === undefined || paint === null) return null;
-    return (text) => paint(mode, text);
   }
 
   /** Whether INSERT's keymap gives this key `cancel`, which leaves for NORMAL. */
@@ -2743,7 +2712,6 @@ export function installPromptEntry(
       }
       session.handleInput(data);
     };
-    paintBorders(editor, session);
     return hideCursor(editor, session);
   };
   Object.defineProperty(factory, OURS, { value: true });
@@ -2903,81 +2871,6 @@ function replaceCell(
   return done ? out : undefined;
 }
 
-/**
- * Paint one of the prompt bar's border lines with a theme palette token or a
- * colour value.
- *
- * @param theme - Pi's active theme, whose palette resolves a token.
- * @param side - The line, named in an error about the setting.
- * @param value - A token such as `thinkingMedium`, or a value `parseColor` reads.
- * @throws Error when the active theme has no such token.
- */
-export function borderPaint(
-  theme: Theme,
-  side: "top" | "bottom",
-  value: string,
-): (text: string) => string {
-  const color = literalColor(value);
-  if (color !== undefined) return (text) => theme.style(text, { fg: color });
-  const token = value as ThemeToken;
-  if (theme.colors[token] === undefined) {
-    throw new Error(
-      `vimify.opts.insertBorder.${side}: ${JSON.stringify(value)} is not a theme token or a colour`,
-    );
-  }
-  return (text) => theme.style(text, { fg: theme.colors[token] });
-}
-
-/**
- * Colour the bar's two border rules with the prompt's INSERT paint.
- *
- * Pi draws each rule through `borderColor`, so the wrapper swaps the paint in
- * for the original call and puts Pi's own colour back afterwards.
- */
-function paintBorders(editor: EditorLike, session: PromptSession): void {
-  editor.renderTopBorder = paintedBorder(
-    editor,
-    session,
-    "top",
-    editor.renderTopBorder,
-  );
-  editor.renderBottomBorder = paintedBorder(
-    editor,
-    session,
-    "bottom",
-    editor.renderBottomBorder,
-  );
-}
-
-/**
- * Wrap one border rule so it draws in the prompt's INSERT paint while typing.
- *
- * @param render - Pi's rule, or undefined when this editor draws none.
- * @returns The wrapped rule; Pi's border colour is restored after each draw.
- */
-function paintedBorder(
-  editor: EditorLike,
-  session: PromptSession,
-  side: "top" | "bottom",
-  render: ((width: number, hiddenLineCount: number) => string) | undefined,
-): ((width: number, hiddenLineCount: number) => string) | undefined {
-  if (render === undefined) return undefined;
-  const draw = render.bind(editor);
-  return (width, hiddenLineCount) => {
-    const paint = session.borderPaint(side);
-    const own = editor.borderColor;
-    if (paint === null || own === undefined)
-      return draw(width, hiddenLineCount);
-    editor.borderColor = paint;
-    try {
-      return draw(width, hiddenLineCount);
-    } finally {
-      editor.borderColor = own;
-    }
-  };
-}
-
-/** Hide the prompt's cursor while the reader is open, keeping the key handler. */
 function hideCursor(editor: EditorLike, session?: PromptSession): EditorLike {
   const render = editor.render?.bind(editor);
   if (render === undefined) return editor;
