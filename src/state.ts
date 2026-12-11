@@ -200,6 +200,13 @@ export interface State {
    */
   readonly objectKeys: readonly string[];
   /**
+   * Name of the object that last drove a visual selection. `objectRepeats`
+   * counts presses of that same key. Vim grows the selection by one object
+   * per repeat.
+   */
+  readonly lastObject: string | null;
+  readonly objectRepeats: number;
+  /**
    * The last yank, in the shape the clipboard takes: whole rows end with a
    * newline. `p` and `P` put it where there is no clipboard to read; null
    * before the first yank.
@@ -336,6 +343,8 @@ export function createState(
     anchor: null,
     lastVisual: null,
     objectKeys: [],
+    lastObject: null,
+    objectRepeats: 1,
     register: null,
     pending: [],
     operator: null,

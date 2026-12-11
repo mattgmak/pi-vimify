@@ -9252,4 +9252,18 @@ describe("vimify", () => {
       );
     });
   });
+
+  describe("visual objects", () => {
+    test("grows the selection by one object per repeat of the key", () => {
+      const km = compilePrompt();
+      let s = createState(["alpha beta gamma delta epsilon"]);
+      s = hit(s, "v", km).state;
+      s = hit(hit(s, "a", km).state, "w", km).state;
+      assert.equal(s.cursor.col, 5);
+      for (const end of [10, 16, 22]) {
+        s = hit(hit(s, "a", km).state, "w", km).state;
+        assert.equal(s.cursor.col, end);
+      }
+    });
+  });
 });

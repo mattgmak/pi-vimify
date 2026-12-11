@@ -926,11 +926,37 @@ function selectObject(state: State, definition: ObjectDefinition): State {
   const picked: State = { ...state, objectKeys: [], count: null };
   // An object that surrounds nothing leaves the selection as it was.
   if (object === null) return picked;
+  // Vim grows a visual selection by one object per repeat of the same key.
+  if (state.mode !== "normal" && state.lastObject === definition.name) {
+    const line = state.lines[state.cursor.row] ?? "";
+    let col = state.cursor.col + 1;
+    while (col < line.length && line[col] === " ") col += 1;
+    const next =
+      col < line.length
+        ? definition.select(
+            { ...state, cursor: { row: state.cursor.row, col } },
+            1,
+          )
+        : null;
+    if (next !== null && next.end.col > state.cursor.col) {
+      return {
+        ...picked,
+        mode: next.linewise ? "visual-line" : "visual",
+        anchor: state.anchor ?? state.cursor,
+        cursor: next.end,
+        following: false,
+        lastObject: definition.name,
+        objectRepeats: state.objectRepeats + 1,
+      };
+    }
+  }
   return {
     ...picked,
     mode: object.linewise ? "visual-line" : "visual",
     anchor: object.start,
     cursor: object.end,
     following: false,
+    lastObject: definition.name,
+    objectRepeats: 1,
   };
 }

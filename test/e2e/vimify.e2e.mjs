@@ -438,6 +438,19 @@ describe("editing", () => {
   });
 });
 
+describe("visual objects", () => {
+  const s = () => session("visualobjects", { promptMarker: true });
+
+  it("grows the selection by one word per repeat of the key", async () => {
+    setPrompt(s(), "alpha beta gamma delta");
+    s().send("g", "g", "0");
+    await sleep(200);
+    s().send("v", "a", "w", "a", "w");
+    await sleep(300);
+    assert.match(s().raw(), /48;5;24malpha beta/);
+  });
+});
+
 describe("leap", () => {
   const s = () =>
     session("leap", {
