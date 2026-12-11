@@ -674,7 +674,8 @@ class PromptSession {
       this.openEx();
       return;
     }
-    for (const token of tokens) {
+    for (const rawToken of tokens) {
+      let token = rawToken;
       if (!this.replaying)
         this.pendingRecord.push(dataFor(tokens, data, token));
       if (this.state.replaceWaiting !== null) {
@@ -695,6 +696,9 @@ class PromptSession {
       if (this.swallowEscape) {
         this.swallowEscape = false;
         if (token === "escape" || token === "ctrl+[") continue;
+        // Pi flushes the buffered ESC with the next key as alt+key: replay
+        // that key plainly, like leap.nvim feeds an escape-back key back.
+        if (token.startsWith("alt+")) token = token.slice(4);
       }
       if (this.unhandled(token) && this.state.leap === null) {
         if (isSpecial(token)) this.forwardKey(data);

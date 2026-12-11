@@ -558,6 +558,19 @@ describe("leap", () => {
     s().send("Escape", "Escape", "Escape", "Escape", "Escape");
     sleep(150);
   });
+  it("escape cancels the two-character leap pattern", async () => {
+    leapName = "leap9";
+    setPrompt(s(), "foo bar baz");
+    s().send("0");
+    s().send("BSpace");
+    s().type("b");
+    s().send("Escape", "Escape");
+    await sleep(400);
+    assert.equal(text(s()), "foo bar baz", "the pattern input cancels cleanly");
+    s().send("Escape", "Escape", "Escape", "Escape", "Escape");
+    s().waitForNormal();
+    sleep(150);
+  });
   it("leap searches rows off screen", async () => {
     leapName = "leap8";
     setPrompt(s(), "");
