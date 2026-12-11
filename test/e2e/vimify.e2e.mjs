@@ -80,6 +80,11 @@ function clearPrompt(s) {
   for (let round = 0; round < 6 && text(s) !== ""; round++) {
     s.send("g", "g", "d", "G");
     sleep(120);
+    if (text(s) === "") break;
+    // An open leap session eats the d, so close it and retry.
+    s.send("Escape");
+    s.send("g", "g", "d", "G");
+    sleep(120);
   }
   if (text(s) !== "") {
     throw new Error(`prompt did not clear: ${JSON.stringify(text(s))}`);
@@ -506,6 +511,29 @@ describe("leap", () => {
     // The label paints over the middle of "bar", not its start.
     assert.match(text(s()), /foo ..r baz/);
     assert.match(s().raw(), /\x1b\[1;31m/);
+    s().send("Escape");
+    s().send("s");
+    s().send("s");
+    sleep(150);
+  });
+
+  it("keeps the labels when a third pattern char arrives", async () => {
+    setPrompt(s(), "foo bar baz");
+    s().send("0");
+    s().send("BSpace");
+    s().type("ar");
+    const before = text(s());
+    assert.ok(
+      before !== "foo bar baz",
+      "the pattern paints labels over the text",
+    );
+    s().send("x");
+    const after = text(s());
+    assert.equal(after, before, "a third char must not wipe the labels");
+    s().send("Escape");
+    s().send("s");
+    sleep(150);
+    s().send("s");
   });
 
   it("searches behind the cursor as well", async () => {
@@ -520,8 +548,10 @@ describe("leap", () => {
     ).length;
     assert.ok(painted > 0, "the first pass paints a label");
     s().send("s");
-    s().send("BSpace");
+    s().send("Escape");
+    sleep(150);
     s().send("$");
+    s().send("BSpace");
     s().type("ar");
     const after = (
       s()
@@ -529,7 +559,12 @@ describe("leap", () => {
         .match(/\x1b\[1;31m/g) ?? []
     ).length;
     assert.ok(after > painted, "a match behind the cursor still labels");
+    s().send("Escape");
+    s().send("s");
+    s().send("s");
+    sleep(150);
   });
+  s().send("Escape");
 
   it("paints labels on every wrapped row of a long prompt", () => {
     setPrompt(

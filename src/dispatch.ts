@@ -338,12 +338,15 @@ function takeLeapKey(
 ): State {
   const waiting = state.leap;
   const bare: State = { ...state, leap: null };
-  if (token === "escape") return bare;
+  if (token === "escape") return { ...state, leap: null };
   const target = findLeapLabel(waiting.targets, token);
   if (target !== undefined)
     return applyLeap(bare, effects, waiting, target, operate);
   const char = typedChar(token);
-  if (char === null) return bare;
+  if (char === null) return { ...state, leap: null };
+  // leap.nvim fixes the pattern at two chars: a third char is only a label
+  // key, and the label step above already handled those.
+  if (waiting.pattern.length >= LEAP_PATTERN_LENGTH) return state;
   const pattern = nextLeapPattern(
     waiting.pattern,
     char,
