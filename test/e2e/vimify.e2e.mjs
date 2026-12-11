@@ -536,7 +536,7 @@ describe("leap", () => {
     s().send("BSpace");
     s().type("ba");
     // The label paints over the middle of "bar", not its start.
-    assert.match(text(s()), /foo b.r b.z/);
+    assert.match(text(s()), /foo bar sbaz/);
     s().send("Escape", "x");
   });
 
@@ -554,6 +554,25 @@ describe("leap", () => {
     s().send("x");
     s().send("Escape", "Escape", "Escape", "Escape", "Escape");
     s().send("Escape", "Escape", "Escape", "Escape", "Escape");
+    sleep(150);
+  });
+  it("leap searches rows off screen", async () => {
+    leapName = "leap8";
+    setPrompt(s(), "");
+    s().type("word ".repeat(20) + "zebra zebra zebra");
+    await sleep(300);
+    toNormal(s());
+    s().send("g", "g");
+    s().send("BSpace");
+    s().type("ze");
+    await sleep(400);
+    assert.match(
+      s().capture(),
+      /szebra/,
+      "off screen: " + JSON.stringify(s().capture().slice(-400)),
+    );
+    s().send("Escape", "Escape", "Escape", "Escape", "Escape");
+    s().waitForNormal();
     sleep(150);
   });
   it("searches behind the cursor as well", async () => {

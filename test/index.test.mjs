@@ -8713,7 +8713,19 @@ describe("vimify", () => {
       st = hit(st, "r", keys);
       assert.equal(hit(st, "alt+x", keys).leap, null);
     });
-
+    test("gs selects from the origin to the leap target", () => {
+      const keys = compilePrompt();
+      let st = hit(createState(["foo bar baz"]), "g", keys);
+      st = hit(st, "s", keys);
+      st = hit(st, "b", keys);
+      st = hit(st, "a", keys);
+      assert.ok(st.leap !== null, "gs opens the leap session");
+      const label = st.leap.targets.find((entry) => entry.label !== "")?.label;
+      st = hit(st, label ?? "s", keys);
+      assert.equal(st.mode, "visual", "the jump selects in visual mode");
+      assert.deepEqual(st.anchor, { row: 0, col: 0 });
+      assert.equal(st.cursor.col, 8);
+    });
     test("config defaults leap on and validates the option", () => {
       assert.equal(readConfig({}).leap, true);
       assert.throws(

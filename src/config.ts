@@ -252,6 +252,8 @@ export const PROMPT_KEYS = {
   substituteLine: ["S"],
   // The user's Neovim maps leap to <BS> and gh.
   leap: ["backspace", "gh"],
+  // The user's Neovim maps gs to leap.remote: select to the target.
+  leapRemote: ["gs"],
   changeToEnd: ["C"],
   deleteToEnd: ["D"],
   replaceChar: ["r"],
@@ -536,6 +538,8 @@ function promptModeDefaults(
   if (leap) {
     (normal as Record<string, unknown>).leap = PROMPT_KEYS.leap;
     (select as Record<string, unknown>).leap = PROMPT_KEYS.leap;
+    (normal as Record<string, unknown>).leapRemote = PROMPT_KEYS.leapRemote;
+    (select as Record<string, unknown>).leapRemote = PROMPT_KEYS.leapRemote;
   }
   if (uppercaseRedo) {
     (normal as Record<string, unknown>).redo = [...PROMPT_KEYS.redo, "U"];

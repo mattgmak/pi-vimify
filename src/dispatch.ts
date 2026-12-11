@@ -303,6 +303,8 @@ export function handleKey(
     };
   }
   if (action === "leap") return { ...next, leap: openLeap(next, null) };
+  if (action === "leapRemote")
+    return { ...next, leap: openLeap(next, "leapRemote") };
   if (action === "registerSelect")
     return { ...next, registerWaiting: true, registerName: null };
   return (
@@ -427,6 +429,14 @@ function applyLeap(
   operate: OperatorApplier,
 ): State {
   const moved = move(state, target.pos);
+  if (waiting.operator === "leapRemote")
+    // leap.remote selects from the origin to the target in visual mode.
+    return {
+      ...moved,
+      leap: null,
+      mode: "visual",
+      anchor: waiting.origin ?? moved.cursor,
+    };
   // A lone match ends the session; with more matches the labels stay painted
   // so the next label key can jump again.
   if (waiting.targets.length <= 1) return { ...moved, leap: null };
