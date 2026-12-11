@@ -445,6 +445,7 @@ export function isIdle(state: State): boolean {
     state.replaceWaiting === null &&
     state.markWaiting === null &&
     state.objectKeys.length === 0 &&
+    state.leap === null &&
     state.prompt === null
   );
 }

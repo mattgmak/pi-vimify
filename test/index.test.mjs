@@ -102,7 +102,13 @@ import {
   searchPositions,
 } from "../src/search.ts";
 import { blockObject } from "../src/selection.ts";
-import { createState, scrollBy, setHeight, setLines } from "../src/state.ts";
+import {
+  createState,
+  isIdle,
+  scrollBy,
+  setHeight,
+  setLines,
+} from "../src/state.ts";
 import {
   pairFor,
   surroundAdd,
@@ -8649,6 +8655,24 @@ describe("vimify", () => {
     test("the preview hides word-internal letters", () => {
       assert.equal(leapPreviewAllowed("", "a", "l"), true);
       assert.equal(leapPreviewAllowed("a", "l", "p"), false);
+    });
+
+    test("an open leap session counts as held, not idle", () => {
+      const state = createState(["foo bar"], { height: 1 });
+      assert.equal(isIdle(state), true);
+      state.leap = {
+        pattern: "b",
+        targets: [],
+        complete: false,
+        operator: null,
+        origin: null,
+        text: "foo bar",
+      };
+      assert.equal(
+        isIdle(state),
+        false,
+        "a held leap keeps escape out of the reader",
+      );
     });
 
     test("any substring matches and smartcase follows the pattern", () => {

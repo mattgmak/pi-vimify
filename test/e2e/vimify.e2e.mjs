@@ -592,6 +592,28 @@ describe("leap", () => {
     s().waitForNormal();
     sleep(150);
   });
+  it("a lone escape cancels the leap pattern without entering the reader", async () => {
+    leapName = "leap12";
+    setPrompt(s(), "foo bar baz");
+    s().send("0");
+    s().send("BSpace");
+    s().type("b");
+    await sleep(200);
+    s().send("Escape");
+    await sleep(1500);
+    assert.notEqual(
+      barText(s().capture()),
+      "",
+      "the escape must not open the transcript reader",
+    );
+    assert.match(s().capture(), /foo bar baz/, "the text stays intact");
+    s().send("i");
+    await sleep(200);
+    assert.match(s().capture(), /INSERT/, "a cancelled leap leaves NORMAL");
+    s().send("Escape", "i");
+    s().waitForNormal();
+    sleep(150);
+  });
   it("leap searches rows off screen", async () => {
     leapName = "leap8";
     setPrompt(s(), "");
