@@ -483,23 +483,18 @@ describe("leap", () => {
     s().waitUntil(() => text(s()) === "foo ar baz", "the label key jumps");
   });
 
-  it("jumps at once when the pattern has a single match", async () => {
+  it("keeps the session when the pattern has a single match", async () => {
     setPrompt(s(), "hello world");
     s().send("0");
     s().send("g", "h");
-    // jump_on_input: one match jumps on the pattern key, no label session.
     s().type("wo");
-    assert.doesNotMatch(
-      s().capture(),
-      /\x1b\[1;31m/,
-      "no label paints for a lone match",
-    );
-    // The lone match jumps and the session ends, so one x deletes the jumped
-    // "w".
+    // One match still paints its label and waits for the label key.
+    assert.match(s().raw(), /\x1b\[1;31m/, "the lone match keeps a label");
+    s().send("s");
     s().send("x");
     s().waitUntil(
       () => text(s()) === "hello orld",
-      "x deletes the jumped char",
+      "the label key jumps and x deletes the jumped char",
     );
   });
 
