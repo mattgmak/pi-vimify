@@ -8648,6 +8648,27 @@ describe("vimify", () => {
       assert.equal(leapPreviewAllowed("a", "l", "p"), false);
     });
 
+    test("any substring matches and smartcase follows the pattern", () => {
+      const inner = findLeapMatches(
+        ["alpha beta gamma"],
+        { row: 0, col: 0 },
+        "am",
+      );
+      assert.ok(inner.some((m) => m.col === 13), "word-internal match");
+      const upper = findLeapMatches(
+        ["alpha beta gamma"],
+        { row: 0, col: 0 },
+        "PH",
+      );
+      assert.equal(upper.length, 0, "uppercase searches case-sensitively");
+      const lower = findLeapMatches(
+        ["alpha beta gamma"],
+        { row: 0, col: 0 },
+        "ph",
+      );
+      assert.ok(lower.some((m) => m.col === 2), "lowercase folds case");
+    });
+
     test("labels paint bold red, as vim's LeapLabels", () => {
       assert.equal(paintLeapLabel("s"), "\x1b[1;31ms\x1b[22m\x1b[39m");
     });

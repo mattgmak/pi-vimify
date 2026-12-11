@@ -1,7 +1,7 @@
 /**
  * Leap two-key jump: type a pattern, pick a label, jump. Port of
- * andyg/leap.nvim, with the preview filter that hides whitespace and
- * word-internal letters, so labels land on word starts and punctuation only.
+ * andyg/leap.nvim: every substring occurrence of the pattern is a match,
+ * word-internal ones included, and matches rank by leap.nvim's own scoring.
  */
 
 import { GRAPHEMES } from "./cells.ts";
@@ -24,8 +24,8 @@ export interface LeapWaiting {
   readonly origin: Pos | null;
 }
 
-/** Label keys in the order hop and Leap order them (English letter frequency). */
-export const LEAP_LABEL_KEYS = "sdnuxtvgclbrmwyqzhojkpfi";
+/** Label keys in leap.nvim's own order, its `opts.labels` lowercase half. */
+export const LEAP_LABEL_KEYS = "sfnjklhodweimbuyvrgtaqpcxz";
 
 /** Bold red foreground, the look of vim's `LeapLabels` highlight. */
 const LEAP_LABEL_ON = "\x1b[1;31m";
@@ -43,8 +43,8 @@ export const LEAP_PATTERN_LENGTH = 2;
 const isLetter = (char: string) => /[a-zA-Z]/.test(char);
 
 /**
- * Preview filter: hide whitespace and letters inside a word, so labels land on
- * word starts and punctuation only.
+ * Preview filter: hide whitespace and letters inside a word. leap.nvim keeps
+ * it for label placement only, so matching ignores it.
  */
 export function leapPreviewAllowed(
   ch0: string,
@@ -56,13 +56,19 @@ export function leapPreviewAllowed(
   return true;
 }
 
-/** Every shown position of `pattern`, nearest forward match first, then backward. */
+/** Every shown position of `pattern`, ranked the way leap.nvim ranks them. */
 export function findLeapMatches(
   lines: readonly string[],
   cursor: Pos,
   pattern: string,
 ): Pos[] {
   if (pattern.length === 0) return [];
+  // smartcase: an uppercase pattern searches case-sensitively, else not.
+  const fold =
+    pattern === pattern.toLowerCase()
+      ? (s: string) => s.toLowerCase()
+      : (s: string) => s;
+  const needle = fold(pattern);
   const starts: number[] = [];
   let offset = 0;
   for (const line of lines) {
@@ -73,38 +79,33 @@ export function findLeapMatches(
     cursor.row < starts.length
       ? (starts[cursor.row] ?? 0) + cursor.col
       : Number.POSITIVE_INFINITY;
-  const found: { pos: Pos; dist: number; forward: boolean }[] = [];
+  const found: { pos: Pos; rank: number }[] = [];
   for (let row = 0; row < lines.length; row++) {
-    const text = lines[row] ?? "";
-    for (const { segment, index } of GRAPHEMES.segment(text)) {
-      if (segment !== pattern[0]) continue;
-      const at = text.slice(index, index + pattern.length);
-      if (at !== pattern) continue;
+    const text = fold(lines[row] ?? "");
+    for (const { segment, index } of GRAPHEMES.segment(lines[row] ?? "")) {
+      if (fold(segment) !== needle[0]) continue;
+      if (text.slice(index, index + pattern.length) !== needle) continue;
       const abs = (starts[row] ?? 0) + index;
       if (abs === cursorAbs) continue;
-      const forward = abs > cursorAbs;
-      const prev = index > 0 ? text[index - 1] : "";
-      const afterIndex = index + pattern.length;
-      const next = afterIndex < text.length ? text[afterIndex] : "";
-      if (!leapPreviewAllowed(prev, pattern[0] ?? "", next)) continue;
-      found.push({
-        pos: { row, col: index },
-        dist: Math.abs(abs - cursorAbs),
-        forward,
-      });
+      // leap.nvim rank: euclidean distance at a 0.3 grid aspect, minus a
+      // 999 bonus for the cursor's row and another 999 for rows ahead.
+      const dy = row - cursor.row;
+      const dx = (index - cursor.col) * 0.3;
+      let rank = Math.sqrt(dx * dx + dy * dy);
+      if (row === cursor.row) {
+        rank -= 999;
+        if (index > cursor.col) rank -= 999;
+      }
+      found.push({ pos: { row, col: index }, rank });
     }
   }
   return found
     .sort((a, b) =>
-      a.forward !== b.forward
-        ? a.forward
-          ? -1
-          : 1
-        : a.dist !== b.dist
-          ? a.dist - b.dist
-          : a.pos.row !== b.pos.row
-            ? a.pos.row - b.pos.row
-            : a.pos.col - b.pos.col,
+      a.rank !== b.rank
+        ? a.rank - b.rank
+        : a.pos.row !== b.pos.row
+          ? a.pos.row - b.pos.row
+          : a.pos.col - b.pos.col,
     )
     .map((entry) => entry.pos);
 }

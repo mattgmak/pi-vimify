@@ -469,7 +469,7 @@ describe("leap", () => {
     s().type("ba");
     // The bar paints every label over the matches before any jump key arrives.
     s().waitUntil(
-      () => text(s()) === "foo sar daz",
+      () => text(s()) === "foo sar faz",
       "the leap labels on the matches",
     );
     assert.match(
