@@ -470,6 +470,7 @@ class PromptSession {
   }
 
   handleInput(data: string): void {
+    if (process.env.VIMIFY_DEBUG !== undefined) require("node:fs").appendFileSync(process.env.VIMIFY_DEBUG, "H " + JSON.stringify(data) + "\n");
     if (this.exBuffer !== null) {
       this.inputEx(data);
       return;
