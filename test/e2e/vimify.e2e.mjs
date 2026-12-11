@@ -478,13 +478,9 @@ describe("leap", () => {
       "labels paint bold red, as LeapLabels",
     );
     s().send("s");
-    // The jump lands on the "b" of "bar"; the session stays, so the second
-    // label still jumps, to the "b" of "baz".
-    s().send("d");
-    // The open session eats the first x as a pattern char; the second deletes
-    // the jumped "b" of "baz".
-    s().send("x", "x");
-    s().waitUntil(() => text(s()) === "foo bar az", "the label key jumps");
+    // The jump lands on the "b" of "bar" and the session ends, like leap.nvim.
+    s().send("x");
+    s().waitUntil(() => text(s()) === "foo ar baz", "the label key jumps");
   });
 
   it("jumps at once when the pattern has a single match", async () => {

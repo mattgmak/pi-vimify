@@ -341,7 +341,7 @@ function takeLeapKey(
   if (token === "escape") return bare;
   const target = findLeapLabel(waiting.targets, token);
   if (target !== undefined)
-    return applyLeap(bare, effects, waiting, target, operate, true);
+    return applyLeap(bare, effects, waiting, target, operate);
   const char = typedChar(token);
   if (char === null) return bare;
   const pattern = nextLeapPattern(
@@ -361,7 +361,7 @@ function takeLeapKey(
     pattern.length >= LEAP_PATTERN_LENGTH &&
     targets[0] !== undefined
   ) {
-    return applyLeap(bare, effects, waiting, targets[0], operate, false);
+    return applyLeap(bare, effects, waiting, targets[0], operate);
   }
   return { ...state, leap: { ...waiting, pattern, targets } };
 }
@@ -373,11 +373,10 @@ function applyLeap(
   waiting: LeapWaiting,
   target: LeapTarget,
   operate: OperatorApplier,
-  keepSession: boolean,
 ): State {
   const moved = move(state, target.pos);
   if (waiting.operator === null || waiting.origin === null)
-    return { ...moved, leap: keepSession ? waiting : null };
+    return { ...moved, leap: null };
   const range = charRange(state.lines, waiting.origin, target.pos, true, true);
   return operate({ ...moved, leap: null }, effects, waiting.operator, range);
 }
