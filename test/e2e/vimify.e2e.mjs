@@ -614,6 +614,46 @@ describe("leap", () => {
     s().waitForNormal();
     sleep(150);
   });
+  it("backspace edits the short leap pattern", async () => {
+    leapName = "leap13";
+    setPrompt(s(), "apricot pear lp lp");
+    s().send("0");
+    s().send("BSpace");
+    s().type("pr");
+    s().send("BSpace");
+    s().type("l");
+    s().type("p");
+    await sleep(300);
+    assert.notEqual(
+      text(s()),
+      "apricot pear lp lp",
+      "the edited pattern pl paints labels",
+    );
+    s().send("Escape", "i");
+    s().waitForNormal();
+    sleep(150);
+  });
+  it("backspace on an empty leap pattern cancels the session", async () => {
+    leapName = "leap14";
+    setPrompt(s(), "apricot pear");
+    s().send("0");
+    s().send("BSpace");
+    s().type("p");
+    s().send("BSpace");
+    s().send("BSpace");
+    await sleep(300);
+    assert.equal(text(s()), "apricot pear", "the cancel leaves the text whole");
+    s().send("i");
+    await sleep(200);
+    assert.match(
+      s().capture(),
+      /INSERT/,
+      "NORMAL stays reachable after cancel",
+    );
+    s().send("Escape", "i");
+    s().waitForNormal();
+    sleep(150);
+  });
   it("leap searches rows off screen", async () => {
     leapName = "leap8";
     setPrompt(s(), "");

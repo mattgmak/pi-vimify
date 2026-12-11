@@ -8743,6 +8743,39 @@ describe("vimify", () => {
         "the cancel restores the text under the labels",
       );
     });
+    test("backspace edits the short pattern and cancels an empty one", () => {
+      const keys = compilePrompt();
+      let st = hit(createState(["apricot apricot"]), "backspace", keys);
+      st = hit(st, "p", keys);
+      st = hit(st, "r", keys);
+      assert.equal(st.leap?.pattern, "pr", "the pattern extends");
+      st = hit(st, "backspace", keys);
+      assert.equal(st.leap?.pattern, "p", "backspace drops the last char");
+      st = hit(st, "backspace", keys);
+      assert.equal(st.leap?.pattern, "", "and empties it");
+      st = hit(st, "backspace", keys);
+      assert.equal(st.leap, null, "an empty pattern cancels the session");
+      assert.equal(
+        st.lines.join("\n"),
+        "apricot apricot",
+        "the text comes back",
+      );
+      let other = hit(createState(["apricot apple"]), "backspace", keys);
+      other = hit(other, "p", keys);
+      other = hit(other, "backspace", keys);
+      other = hit(other, "l", keys);
+      assert.equal(other.leap?.pattern, "l", "BS p BS l leaves l");
+    });
+    test("a full pattern keeps backspace traversal and drops the last char", () => {
+      const keys = compilePrompt();
+      let st = hit(createState(["foo bar baz bar baz"]), "backspace", keys);
+      st = hit(st, "b", keys);
+      st = hit(st, "a", keys);
+      assert.ok(st.leap !== null && st.leap.complete, "the pattern fills");
+      const walked = hit(st, "backspace", keys);
+      assert.equal(walked.leap?.pattern, "b", "backspace drops the last char");
+      assert.notEqual(walked.cursor, st.cursor, "backspace walks the targets");
+    });
     test("escape cancels a one-character pattern and restores the text", () => {
       const keys = compilePrompt();
       let st = hit(createState(["foo bar baz"]), "backspace", keys);

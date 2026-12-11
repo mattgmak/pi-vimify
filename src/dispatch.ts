@@ -353,9 +353,11 @@ function cancelLeap(state: State, waiting: LeapWaiting): State {
 
 /**
  * The next key of a Leap session: a label jumps, a printable character extends
- * the pattern, Escape and any other key cancel it. Once the pattern is full,
- * Enter and Backspace walk the target list. Any other key ends the session
- * and comes back, the way leap.nvim feeds an unknown key back to Vim.
+ * the pattern, Escape and any other key cancel it. Backspace edits the pattern
+ * while it is short, dropping the last typed char, and an empty pattern
+ * cancels. Once the pattern is full, Enter walks the target list and Backspace
+ * walks it and drops the last char. Any other key ends the session and comes
+ * back, the way leap.nvim feeds an unknown key back to Vim.
  */
 function takeLeapKey(
   state: State,
@@ -376,33 +378,57 @@ function takeLeapKey(
       ...applyLeap(bare, effects, waiting, target, operate),
       leap: null,
     };
-  const char = typedChar(token);
-  if (char === null) return cancelLeap(state, waiting);
-  if (waiting.complete) {
-    if (token === "enter" || token === "backspace") {
-      const delta = token === "enter" ? 1 : -1;
-      const idx = waiting.targets.findIndex(
-        (entry) =>
-          entry.pos.row === state.cursor.row &&
-          entry.pos.col === state.cursor.col,
-      );
-      const next =
-        waiting.targets[
-          ((idx < 0 ? 0 : idx) + delta + waiting.targets.length) %
-            waiting.targets.length
-        ];
-      if (next === undefined) return state;
+  // Backspace and Enter walk the target list once the pattern is full. While
+  // the pattern is short they edit it: Backspace drops the last typed char, and
+  // an empty pattern cancels the session.
+  if (token === "enter" || token === "backspace") {
+    if (waiting.pattern === "") return cancelLeap(state, waiting);
+    if (!waiting.complete) {
       return {
         ...state,
-        cursor: next.pos,
         leap: {
           ...waiting,
-          targets: waiting.targets.map((entry) => ({ ...entry, label: "" })),
+          pattern: waiting.pattern.slice(0, -1),
+          targets: [],
         },
       };
     }
-    return { ...bare, refeedToken: token };
+    const delta = token === "enter" ? 1 : -1;
+    const idx = waiting.targets.findIndex(
+      (entry) =>
+        entry.pos.row === state.cursor.row &&
+        entry.pos.col === state.cursor.col,
+    );
+    const next =
+      waiting.targets[
+        ((idx < 0 ? 0 : idx) + delta + waiting.targets.length) %
+          waiting.targets.length
+      ];
+    if (next === undefined) return state;
+    const walked: State = {
+      ...state,
+      cursor: next.pos,
+      leap: {
+        ...waiting,
+        targets: waiting.targets.map((entry) => ({ ...entry, label: "" })),
+      },
+    };
+    if (token === "enter") return walked;
+    // A full pattern also drops the last typed char, so the session returns to
+    // the short-pattern state the user can edit.
+    return {
+      ...walked,
+      leap: {
+        ...waiting,
+        pattern: waiting.pattern.slice(0, -1),
+        targets: [],
+        complete: false,
+      },
+    };
   }
+  const char = typedChar(token);
+  if (char === null) return cancelLeap(state, waiting);
+  if (waiting.complete) return { ...bare, refeedToken: token };
   const pattern = nextLeapPattern(
     waiting.pattern,
     char,
