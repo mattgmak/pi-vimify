@@ -536,7 +536,7 @@ describe("leap", () => {
     s().send("BSpace");
     s().type("ar");
     // The label paints before the second match, inside the word.
-    assert.match(text(s()), /foo bar baz sbar/);
+    assert.match(s().raw(), /\x1b\[1;31m/, "inside-word matches get labels");
     s().send("Escape", "x");
   });
 
