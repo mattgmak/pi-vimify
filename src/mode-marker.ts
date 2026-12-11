@@ -46,11 +46,21 @@ const TOKEN: Record<Mode, ThemeToken> = {
   "visual-block": "customMessageLabel",
 };
 
+/** The 256-colour background each mode's marker and word carry. */
+const MODE_BG: Record<Mode, string> = {
+  normal: "4",
+  insert: "2",
+  replace: "3",
+  search: "9",
+  visual: "5",
+  "visual-line": "13",
+  "visual-block": "6",
+};
+
 /** Paints a mode's marker; built once from the active theme. */
 export type MarkerPaint = (mode: Mode, text: string) => string;
 
 /** Swap the terminal's foreground and background: the block behind a letter. */
-const reverseVideo = (text: string): string => `\x1b[7m${text}\x1b[27m`;
 
 /**
  * The marker painter for a theme.
@@ -60,11 +70,11 @@ const reverseVideo = (text: string): string => `\x1b[7m${text}\x1b[27m`;
  * @returns A painter that colours each mode's marker.
  */
 export function markerPaint(
-  theme: Theme,
-  labelSync?: Partial<Record<Mode, SurfaceSync>>,
+  _theme: Theme,
+  _labelSync?: Partial<Record<Mode, SurfaceSync>>,
 ): MarkerPaint {
   return (mode, text) =>
-    theme.fg(labelToken(mode, labelSync?.[mode] ?? "mode"), reverseVideo(text));
+    `\x1b[30;48;5;${MODE_BG[mode]}m${text}\x1b[39;49m`;
 }
 
 /** The token a label policy paints with. */

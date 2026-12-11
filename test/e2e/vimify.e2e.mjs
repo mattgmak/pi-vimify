@@ -132,7 +132,7 @@ describe("prompt marker, padding cell, cursor shape and increment", () => {
     assert.equal(lastCursorShape(s().raw()), "bar", "INSERT asks for a bar");
     // The pad left of the word sits inside the paint, so it carries the
     // indicator's own block instead of a plain space.
-    assert.match(s().raw(), /\x1b\[7m INSERT\x1b\[27m/, "pad inside the block");
+    assert.match(s().raw(), /\x1b\[30;48;5;2m INSERT\x1b\[39;49m/, "pad inside the block");
     assert.doesNotMatch(
       s().capture(),
       / {2,}INSERT\s*$/mu,
@@ -211,6 +211,31 @@ describe("editing", () => {
     s().waitUntil(() => text(s()) === '"hello" world', "visual S wraps");
     s().send("Escape");
     s().waitForMarker("N");
+  });
+
+  it("paints the visual selection on a blue band", () => {
+    setPrompt(s(), "hello world");
+    s().send("0");
+    s().send("v");
+    s().waitForMarker("V");
+    s().send("l");
+    s().send("l");
+    s().send("l");
+    s().send("l");
+    s().send("l");
+    assert.match(s().raw(), /\x1b\[48;5;24m/, "selection carries its own background");
+    s().send("Escape");
+    s().waitForMarker("N");
+  });
+
+  it("selects a quote run with iq", () => {
+    setPrompt(s(), "say \"hi\" now");
+    s().send("0");
+    for (let i = 0; i < 5; i++) s().send("l");
+    s().send("d");
+    s().send("i");
+    s().send("q");
+    s().waitUntil(() => text(s()) === "say \"\" now", "iq deletes the quote run");
   });
 
   it("wraps a selection with lowercase s and leaves NORMAL", () => {

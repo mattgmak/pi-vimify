@@ -182,10 +182,11 @@ export type ObjectKind =
   | "singleQuote"
   | "backtick"
   | "line"
-  | "number";
+  | "number"
+  | "quoteRun";
 
 /** The kinds a count repeats forward; tags and sentences count themselves. */
-type RepeatedKind = Exclude<ObjectKind, "tag" | "sentence">;
+type RepeatedKind = Exclude<ObjectKind, "tag" | "sentence" | "quoteRun">;
 
 const BRACKET_CLOSERS: Readonly<Record<string, string>> = {
   "(": ")",
@@ -953,7 +954,44 @@ function objectAt(
       return lineObject(lines, cur, around);
     case "number":
       return numberObject(lines, cur, around);
+    case "quoteRun":
+      return quoteRunObject(lines, cur, around);
   }
+}
+
+/** mini.ai's quote object: the run between the enclosing quote characters. */
+function quoteRunObject(lines: readonly string[], cur: Pos, around: boolean): TextObject | null {
+  const row = lines[cur.row] ?? "";
+  const QUOTES = "\"'`";
+  let quote = "";
+  if (QUOTES.includes(row[cur.col] ?? "")) quote = row[cur.col];
+  else {
+    for (let i = cur.col; i >= 0; i--) {
+      if (QUOTES.includes(row[i] ?? "")) {
+        quote = row[i];
+        break;
+      }
+    }
+    if (quote === "")
+      for (let i = cur.col + 1; i < row.length; i++) {
+        if (QUOTES.includes(row[i])) {
+          quote = row[i];
+          break;
+        }
+      }
+  }
+  if (quote === "") return null;
+  let open = -1;
+  for (let i = cur.col; i >= 0; i--) if (row[i] === quote) open = i;
+  if (open < 0) return null;
+  let close = -1;
+  for (let i = open + 1; i < row.length; i++) if (row[i] === quote) close = i;
+  if (close < 0) return null;
+  return {
+    start: { row: cur.row, col: around ? open : open + 1 },
+    end: { row: cur.row, col: around ? close : close - 1 },
+    linewise: false,
+  };
 }
 
 /** mini.ai's line object: whole rows, plus the blank rows around when outer. */

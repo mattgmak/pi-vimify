@@ -354,6 +354,8 @@ export const OBJECT_KEYS = {
   outerLine: ["al"],
   innerNumber: ["in"],
   outerNumber: ["an"],
+  innerQuote: ["iq"],
+  outerQuote: ["aq"],
   innerDoubleQuote: ['i"'],
   outerDoubleQuote: ['a"'],
   innerSingleQuote: ["i'"],
@@ -414,6 +416,8 @@ const OBJECT_KINDS: Record<ObjectName, ObjectKindSpec> = {
   outerLine: { side: "outer", kind: "line" },
   innerNumber: { side: "inner", kind: "number" },
   outerNumber: { side: "outer", kind: "number" },
+  innerQuote: { side: "inner", kind: "quoteRun" },
+  outerQuote: { side: "outer", kind: "quoteRun" },
 };
 
 /**

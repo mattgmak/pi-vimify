@@ -830,7 +830,9 @@ export function themed(theme: Theme): PaintStyle {
     theme.bg("searchMatchBg", theme.fg("searchMatchText", text));
   return {
     cursor: (text) => theme.inverse(text),
-    selection: (text) => theme.bg("selectedBg", text),
+    // selectedBg maps to the page background slot in Pi's themes, so the
+    // selection would vanish. A fixed blue keeps it visible everywhere.
+    selection: (text) => `\x1b[48;5;24m${text}\x1b[49m`,
     match: (text) => theme.underline(match(text)),
     matchCurrent: (text) => theme.bold(theme.inverse(match(text))),
     dim: (text) => theme.fg("dim", text),

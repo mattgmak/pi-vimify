@@ -8601,9 +8601,8 @@ describe("vimify", () => {
     });
 
     test("every mode names a token the painter uses", () => {
-      const paint = markerPaint({
-        fg: (token, text) => `${token}:${text}`,
-      });
+      const paint = markerPaint({});
+      const seen = new Set();
       for (const mode of [
         "normal",
         "insert",
@@ -8614,8 +8613,11 @@ describe("vimify", () => {
         "visual-block",
       ]) {
         assert.ok(markerWidth(mode, 80) > 0, `${mode} has no marker`);
-        assert.match(paint(mode, "x"), /^[A-Za-z]+:\x1b\[7mx\x1b\[27m$/u);
+        const painted = paint(mode, "x");
+        assert.match(painted, /^\x1b\[30;48;5;\d+mx\x1b\[39;49m$/u);
+        seen.add(painted);
       }
+      assert.equal(seen.size, 7, "every mode needs its own background");
     });
 
     test("vimify.opts.promptMarker is off unless set", () => {
@@ -9020,6 +9022,7 @@ describe("vimify", () => {
 
     test("line and number objects follow the Neovim mini.ai spec", () => {
       const lines = ["", "  pay 42.5 now", ""];
+      const quoted = ["", '  say "hi" now', ""];
       assert.deepEqual(
         textObject(lines, [], { row: 1, col: 2 }, "inner", "line"),
         { start: { row: 1, col: 0 }, end: { row: 1, col: 14 }, linewise: true },
@@ -9039,6 +9042,16 @@ describe("vimify", () => {
         textObject(lines, [], { row: 1, col: 6 }, "outer", "number"),
         { start: { row: 1, col: 6 }, end: { row: 1, col: 10 }, linewise: false },
         "an keeps the digits when no sign precedes",
+      );
+      assert.deepEqual(
+        textObject(quoted, [], { row: 1, col: 8 }, "inner", "quoteRun"),
+        { start: { row: 1, col: 7 }, end: { row: 1, col: 8 }, linewise: false },
+        "iq covers the run between the quotes",
+      );
+      assert.deepEqual(
+        textObject(quoted, [], { row: 1, col: 8 }, "outer", "quoteRun"),
+        { start: { row: 1, col: 6 }, end: { row: 1, col: 9 }, linewise: false },
+        "aq keeps the quote characters",
       );
     });
 
