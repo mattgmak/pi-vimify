@@ -425,24 +425,20 @@ describe("leap", () => {
     s().waitUntil(() => text(s()) === "foo ar baz", "the label key jumps");
   });
 
-  it("labels the only match and jumps when its key arrives", () => {
+  it("jumps at once when the pattern has a single match", () => {
     setPrompt(s(), "hello world");
     s().send("0");
     s().send("BSpace");
+    // jump_on_input: one match jumps on the pattern key, no label session.
     s().type("w");
-    // Leap waits for the key: the match carries a label until a key picks it.
-    s().waitUntil(
-      () => text(s()) === "hello sorld",
-      "the label over the only match",
+    assert.doesNotMatch(
+      s().capture(),
+      /\x1b\[1;31m/,
+      "no label paints for a lone match",
     );
-    assert.match(
-      s().raw(),
-      /\x1b\[1;31ms\x1b\[22m\x1b\[39m/,
-      "the label paints bold red, as LeapLabels",
-    );
-    s().send("s");
     s().send("x");
-    s().waitUntil(() => text(s()) === "hello orld", "the label key jumps");
+    // A waiting session would eat the x as a pattern char and keep the text.
+    s().waitUntil(() => text(s()) === "hello orld", "x deletes the jumped char");
   });
 
   it("paints labels on every wrapped row of a long prompt", () => {

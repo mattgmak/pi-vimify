@@ -336,8 +336,11 @@ function takeLeapKey(
   const targets = assignLabels(
     findLeapMatches(state.lines, state.cursor, pattern),
   );
-  // A single match still waits for its label key, as Leap does: jumping on its
-  // own would spend a key the user never chose and hide the label.
+  // One match jumps at once, like leap.nvim's jump_on_input default: the
+  // label of a lone match would spend a key the user never chose.
+  if (targets.length === 1) {
+    return applyLeap(bare, effects, waiting, targets[0]!, operate);
+  }
   return { ...state, leap: { ...waiting, pattern, targets } };
 }
 
@@ -687,11 +690,18 @@ function takeSurroundKey(
     };
   }
   const char = typedChar(token);
-  if (char === null) return bare;
   if (waiting.action === "change" && waiting.target === null) {
+    if (char === null) return bare;
     return { ...state, surround: { ...waiting, target: char } };
   }
-  const next = applySurround(bare, effects, waiting, char);
+  // A key the map knows still belongs to the surround, so `ysiw` and `ds(`
+  // reach the pair the key names instead of starting another action.
+  const motion =
+    resolveKeys(keymap, [], token).action !== undefined
+      ? (char ?? token)
+      : char;
+  if (motion === null) return bare;
+  const next = applySurround(bare, effects, waiting, motion);
   return next === null ? bare : next;
 }
 
@@ -720,7 +730,7 @@ function applySurround(
       break;
   }
   if (next === null) {
-    effects.notify("Couldn't find that object");
+    effects.notify(`Couldn't find that object ${char}`);
     return null;
   }
   return waiting.action === "visual" ? leaveVisual(next) : next;

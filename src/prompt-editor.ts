@@ -219,7 +219,7 @@ interface EditorLike {
     width: number,
   ): Array<{ logicalLine: number; startCol: number; length: number }>;
   tui?: {
-    terminal?: { rows?: number; columns?: number };
+    terminal?: { rows?: number; columns?: number; write?(data: string): void };
     requestRender?(): void;
     /** Pi's last layout frame, which its fullscreen renderer keeps. */
     currentLayout?: unknown;
@@ -453,10 +453,27 @@ class PromptSession {
   /** Write the terminal cursor shape for the current mode, when enabled. */
   syncCursorShape(): void {
     if (!this.options.cursorShape) return;
+    // The TUI hides the hardware cursor by default, which also hides the
+    // DECSCUSR shape and the terminal's own cursor look. Show it so the
+    // shape and any native cursor smear reach the screen.
+    const tui = this.editor.tui as
+      | { setShowHardwareCursor?: (enabled: boolean) => void }
+      | undefined;
+    if (tui?.setShowHardwareCursor && !this.hardwareCursorShown) {
+      tui.setShowHardwareCursor(true);
+      this.hardwareCursorShown = true;
+    }
     const shape = cursorShapeFor(this.state.mode);
     if (shape === this.lastCursorShape) return;
-    if (writeCursorShape(this.editor.tui, shape)) this.lastCursorShape = shape;
+    // `tui.terminal` is the real writer; the editor's own `tui` field is a
+    // TUI, so reading `tui.terminal.write` there misses it.
+    const written =
+      writeCursorShape(this.editor.tui, shape) ||
+      writeCursorShape({ terminal: this.editor.tui?.terminal }, shape);
+    if (written) this.lastCursorShape = shape;
   }
+
+  private hardwareCursorShown = false;
 
   /** Start INSERT from the editor's caret, recording `key` for `.`. */
   private startInsert(key: "i" | "a"): void {
@@ -1315,6 +1332,9 @@ class PromptSession {
       this.editor.pushUndoSnapshot?.();
     }
     this.state = state;
+    // Pi repaints on the next frame and may leave the hardware cursor as it
+    // is, so ask for the shape the new mode wants right away.
+    this.syncCursorShape();
     this.blockUndoKeep = block ? this.undoDepth() : null;
     this.replaceOriginal =
       state.mode === "replace"
