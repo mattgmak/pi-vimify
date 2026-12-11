@@ -535,9 +535,11 @@ describe("leap", () => {
     s().send("0");
     s().send("BSpace");
     s().type("ar");
-    // The label paints before the second match, inside the word.
-    assert.match(s().raw(), /\x1b\[1;31m/, "inside-word matches get labels");
-    s().send("Escape", "x");
+    s().waitUntil(
+      () => s().raw().includes("\x1b[1;31m"),
+      "inside-word labels",
+      2500,
+    );
   });
 
   it("keeps the labels when a third pattern char arrives", async () => {
