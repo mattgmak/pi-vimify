@@ -49,6 +49,7 @@ import {
   scrollMargin,
   section,
 } from "./state.ts";
+import { wordClassAt } from "./subword.ts";
 import type {
   CharHit,
   CharMotion,
@@ -632,11 +633,11 @@ function motion(
     case "displayLineEnd":
       return { row, col: lastCluster(line), want: MAX_COL };
     case "wordNext":
-      return wordForward(lines, state.cursor, classAt, state.breaks);
+      return wordForward(lines, state.cursor, wordClassAt(), state.breaks);
     case "wordPrev":
-      return wordBackward(lines, state.cursor, classAt, state.breaks);
+      return wordBackward(lines, state.cursor, wordClassAt(), state.breaks);
     case "wordEnd":
-      return wordEnd(lines, state.cursor, classAt, state.breaks);
+      return wordEnd(lines, state.cursor, wordClassAt(), state.breaks);
     case "bigWordNext":
       return wordForward(lines, state.cursor, bigClassAt, state.breaks);
     case "bigWordPrev":
@@ -644,7 +645,7 @@ function motion(
     case "bigWordEnd":
       return wordEnd(lines, state.cursor, bigClassAt, state.breaks);
     case "wordEndBack":
-      return wordEndBackward(lines, state.cursor, classAt, state.breaks);
+      return wordEndBackward(lines, state.cursor, wordClassAt(), state.breaks);
     case "bigWordEndBack":
       return wordEndBackward(lines, state.cursor, bigClassAt, state.breaks);
     case "paragraphNext":

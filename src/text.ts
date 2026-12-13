@@ -180,10 +180,13 @@ export type ObjectKind =
   | "angle"
   | "doubleQuote"
   | "singleQuote"
-  | "backtick";
+  | "backtick"
+  | "line"
+  | "number"
+  | "quoteRun";
 
 /** The kinds a count repeats forward; tags and sentences count themselves. */
-type RepeatedKind = Exclude<ObjectKind, "tag" | "sentence">;
+type RepeatedKind = Exclude<ObjectKind, "tag" | "sentence" | "quoteRun">;
 
 const BRACKET_CLOSERS: Readonly<Record<string, string>> = {
   "(": ")",
@@ -947,7 +950,132 @@ function objectAt(
       return quoteObject(lines, cur, "'", around);
     case "backtick":
       return quoteObject(lines, cur, "`", around);
+    case "line":
+      return lineObject(lines, cur, around);
+    case "number":
+      return numberObject(lines, cur, around);
+    case "quoteRun":
+      return quoteRunObject(lines, cur, around);
   }
+}
+
+/** mini.ai's quote object: the run between the enclosing quote characters. */
+function quoteRunObject(
+  lines: readonly string[],
+  cur: Pos,
+  around: boolean,
+): TextObject | null {
+  const row = lines[cur.row] ?? "";
+  const QUOTES = "\"'`";
+  let quote = "";
+  if (QUOTES.includes(row[cur.col] ?? "")) quote = row[cur.col];
+  else {
+    for (let i = cur.col; i >= 0; i--) {
+      if (QUOTES.includes(row[i] ?? "")) {
+        quote = row[i];
+        break;
+      }
+    }
+    if (quote === "")
+      for (let i = cur.col + 1; i < row.length; i++) {
+        if (QUOTES.includes(row[i])) {
+          quote = row[i];
+          break;
+        }
+      }
+  }
+  if (quote === "") return null;
+  let open = -1;
+  for (let i = cur.col; i >= 0; i--) if (row[i] === quote) open = i;
+  if (open < 0) return null;
+  let close = -1;
+  for (let i = open + 1; i < row.length; i++) if (row[i] === quote) close = i;
+  if (close < 0) return null;
+  return {
+    start: { row: cur.row, col: around ? open : open + 1 },
+    end: { row: cur.row, col: around ? close : close - 1 },
+    linewise: false,
+  };
+}
+
+/** mini.ai's line object: whole rows, plus the blank rows around when outer. */
+function lineObject(
+  lines: readonly string[],
+  cur: Pos,
+  around: boolean,
+): TextObject | null {
+  let start = cur.row;
+  let end = cur.row;
+  if (around) {
+    while (start > 0 && lines[start - 1] === "") start--;
+    while (end + 1 < lines.length && lines[end + 1] === "") end++;
+  }
+  return {
+    start: { row: start, col: 0 },
+    end: { row: end, col: lines[end].length },
+    linewise: true,
+  };
+}
+
+/** mini.ai's number object: the digits under the cursor, or the nearest forward. */
+function numberObject(
+  lines: readonly string[],
+  cur: Pos,
+  around: boolean,
+): TextObject | null {
+  const line = lines[cur.row] ?? "";
+  const re = /[0-9][0-9_]*(?:\.[0-9_]+)?/g;
+  let match: RegExpExecArray | null;
+  let forward: RegExpExecArray | null = null;
+  for (;;) {
+    match = re.exec(line);
+    if (match === null) break;
+    const end = match.index + match[0].length;
+    if (cur.col >= match.index && cur.col <= end)
+      return numberRange(line, cur.row, match.index, end, around);
+    if (
+      match.index >= cur.col &&
+      (forward === null || match.index < forward.index)
+    )
+      forward = match;
+  }
+  const found = forward ?? lastMatch(line);
+  if (found === null) return null;
+  return numberRange(
+    line,
+    cur.row,
+    found.index,
+    found.index + found[0].length,
+    around,
+  );
+}
+
+function lastMatch(line: string): RegExpExecArray | null {
+  const re = /[0-9][0-9_]*(?:\.[0-9_]+)?/g;
+  let found: RegExpExecArray | null = null;
+  let match: RegExpExecArray | null;
+  for (;;) {
+    match = re.exec(line);
+    if (match === null) break;
+    found = match;
+  }
+  return found;
+}
+
+function numberRange(
+  line: string,
+  row: number,
+  start: number,
+  end: number,
+  around: boolean,
+): TextObject | null {
+  let from = start;
+  if (around) while (from > 0 && /[+\-.]/.test(line[from - 1])) from--;
+  return {
+    start: { row, col: from },
+    end: { row, col: end },
+    linewise: false,
+  };
 }
 
 /** One tag block: where its open tag and its close tag start and end. */
@@ -1310,6 +1438,13 @@ function bracketObject(
   chosen ??= pairs.find(
     (pair) => pair.open.row === cur.row && pair.open.col >= cur.col,
   );
+  // Vim also searches behind the cursor, so take the nearest pair that ends first.
+  if (chosen === undefined) {
+    for (const pair of pairs) {
+      if (pair.close.row === cur.row && comparePos(pair.close, cur) < 0)
+        chosen = pair;
+    }
+  }
   if (chosen === undefined) return null;
   if (around) return { start: chosen.open, end: chosen.close, linewise: false };
   const start = nextPos(lines, chosen.open);
@@ -1319,8 +1454,8 @@ function bracketObject(
 }
 
 /**
- * The quoted string around the cursor, on its row. When the cursor is not
- * inside quotes, the first string after it on the row is taken.
+ * The quoted string around the cursor, on its row. With the cursor outside
+ * quotes, vim takes the next string on the row, then the last one before it.
  */
 function quoteObject(
   lines: readonly string[],
@@ -1342,7 +1477,8 @@ function quoteObject(
   }
   const chosen =
     pairs.find((pair) => pair.open <= cur.col && cur.col <= pair.close) ??
-    pairs.find((pair) => pair.open >= cur.col);
+    pairs.find((pair) => pair.open >= cur.col) ??
+    pairs.filter((pair) => pair.close < cur.col).pop();
   if (chosen === undefined) return null;
   const start = around ? chosen.open : chosen.open + 1;
   const end = around ? chosen.close : chosen.close - 1;

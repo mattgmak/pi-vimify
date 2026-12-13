@@ -133,9 +133,13 @@ import type {
 } from "@earendil-works/pi-tui";
 import { openTarget } from "./actions.ts";
 import { readClipboard, writeClipboard } from "./clipboard.ts";
-import type { Config, Settings } from "./config.ts";
-import { compileConfig, loadSettings } from "./config.ts";
-import { cursorWidget } from "./cursor.ts";
+import {
+  type Config,
+  compileConfig,
+  loadSettings,
+  type Settings,
+} from "./config.ts";
+import { FilePicker } from "./file-picker.ts";
 import { compileSearchKeys, KEY_OPTIONS, normalizeKey } from "./keys.ts";
 import type { ReaderRecord } from "./marks.ts";
 import {
@@ -166,7 +170,8 @@ import {
   themed,
   transcriptScroll,
 } from "./rows.ts";
-import type { Click, Leave, Mode, PromptEntry } from "./state.ts";
+import type { Click, Leave, Mode } from "./state.ts";
+import { setSubwordMotion } from "./subword.ts";
 import type { Pos } from "./text.ts";
 import type { OverlayMount } from "./view.ts";
 import { ReaderView } from "./view.ts";
@@ -274,6 +279,7 @@ class Vimify {
     // Other extensions decorate the editor in their own handler; take the
     // installed one, after them, and leave the slot as they left it.
     setTimeout(() => {
+      setSubwordMotion(this.config.subword);
       this.promptText = installPromptEntry(
         ctx.ui,
         (at) => this.requestOpen(at),
@@ -284,16 +290,38 @@ class Vimify {
           autowrap: this.config.autowrap,
           smartindent: this.config.smartindent,
           smartcase: this.config.smartcase,
+          cursorShape: this.config.cursorShape,
+          changeWritesRegister: this.config.changeWritesRegister,
           readClipboard,
           copy: writeClipboard,
           notify: (text, level) => ctx.ui.notify(text, level),
           interrupt: () => ctx.abort(),
           leave: (request) => this.leaveFromPrompt(ctx, request),
           toPrompt: () => this.leaveReader?.(),
+          theme,
           style: themed(theme),
           borderTop,
           borderBottom,
-          promptMarker: this.config.promptMarker ? markerPaint(theme) : null,
+          promptMarker: this.config.promptMarker
+            ? markerPaint(theme, this.config.labelSync)
+            : null,
+          labelSync: this.config.labelSync,
+          labelSide: this.config.labelSide,
+          externalEditor: this.config.externalEditor,
+          filePicker: this.config.externalEditor
+            ? () =>
+                ctx.ui.custom<string | undefined>((tui, theme, _kb, done) => {
+                  const picker = new FilePicker(
+                    process.cwd(),
+                    theme,
+                    () => tui.requestRender(),
+                    done,
+                  );
+                  tui.setFocus(picker);
+                  return picker;
+                })
+            : undefined,
+          exCommand: this.config.exCommand,
           onModeChange: (mode) => this.emitMode(mode),
           open: (target, tui) =>
             openTarget(target, {

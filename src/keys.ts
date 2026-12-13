@@ -185,6 +185,13 @@ export const PROMPT_ACTIONS = [
   "surroundDelete",
   "surroundChange",
   "surroundVisual",
+  "leap",
+  "leapRemote",
+  "increment",
+  "decrement",
+  "registerSelect",
+  "openBelowNormal",
+  "openAboveNormal",
 ] as const;
 
 /** Everything the reader can do. */
@@ -235,6 +242,12 @@ const OBJECT_KINDS = {
   outerSingleQuote: { side: "outer", kind: "singleQuote" },
   innerBacktick: { side: "inner", kind: "backtick" },
   outerBacktick: { side: "outer", kind: "backtick" },
+  innerLine: { side: "inner", kind: "line" },
+  outerLine: { side: "outer", kind: "line" },
+  innerNumber: { side: "inner", kind: "number" },
+  outerNumber: { side: "outer", kind: "number" },
+  innerQuote: { side: "inner", kind: "quoteRun" },
+  outerQuote: { side: "outer", kind: "quoteRun" },
 } as const satisfies Record<string, ObjectKindSpec>;
 
 /**

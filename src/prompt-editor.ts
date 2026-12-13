@@ -10,7 +10,11 @@
  * reader opens on the cell the click hit.
  */
 
-import type { Theme, ThemeToken } from "@earendil-works/pi-coding-agent";
+import {
+  CustomEditor,
+  type Theme,
+  type ThemeToken,
+} from "@earendil-works/pi-coding-agent";
 import {
   type TuiMouseEvent,
   type TuiMouseEventResult,
@@ -20,8 +24,19 @@ import {
 import { runAction } from "./actions.ts";
 import { ESC, ESCAPE, GRAPHEMES } from "./cells.ts";
 import { readClipboard, writeClipboard } from "./clipboard.ts";
-import { DEFAULT_OPTS, literalColor } from "./config.ts";
+import {
+  DEFAULT_CHANGE_WRITES_REGISTER,
+  DEFAULT_CURSOR_SHAPE,
+  DEFAULT_LABEL_SIDE,
+  DEFAULT_OPTS,
+  type LabelSide,
+  literalColor,
+  type SurfaceSync,
+} from "./config.ts";
+import { cursorShapeFor, writeCursorShape } from "./cursor-shape.ts";
 import { handleKey, opensOperator, type ZoneRunner } from "./dispatch.ts";
+import { parseEx } from "./ex.ts";
+import { incrementNumber } from "./increment.ts";
 import type { Action, Keymap, ModeOf } from "./keys.ts";
 import {
   KEY_OPTIONS,
@@ -30,7 +45,8 @@ import {
   resolveKeys,
   typedChar,
 } from "./keys.ts";
-import { type MarkerPaint, paintMarker } from "./mode-marker.ts";
+import { paintLeapLabel, resolveLeapConflicts } from "./leap.ts";
+import { type MarkerPaint, markerWidth, paintMarker } from "./mode-marker.ts";
 import {
   autowrapLine,
   leadingIndent,
@@ -110,6 +126,9 @@ const dataFor = (
 /** The actions INSERT runs itself: they leave the mode, which the keymap cannot. */
 const INSERT_ACTIONS: ReadonlySet<string> = new Set(["cancel", "toTranscript"]);
 
+/** How long `Ctrl-X` waits for `Ctrl-E` before it runs as decrement. */
+const CTRL_X_TIMEOUT_MS = 300;
+
 /** The system clipboard, or the register when there is none to read. */
 type ClipboardReader = () => Promise<string | null | undefined>;
 
@@ -127,6 +146,12 @@ export interface PromptOptions {
   readonly smartindent?: boolean;
   /** Whether an uppercase character in the query makes a search case-sensitive; `vimify.opts.smartcase`. */
   readonly smartcase?: boolean;
+  /** Whether the prompt sets the terminal cursor shape per mode. */
+  readonly cursorShape?: boolean;
+  /** Whether `c` and `s` write the changed text to the unnamed register. */
+  readonly changeWritesRegister?: boolean;
+  /** Active theme, for bar fragments that carry their own colour. */
+  readonly theme?: Theme;
   readonly readClipboard?: ClipboardReader;
   readonly copy?: (text: string) => Promise<void>;
   readonly notify?: (
@@ -161,12 +186,36 @@ export interface PromptOptions {
   readonly promptMarker?: MarkerPaint | null;
   /** Called whenever the prompt's vim mode changes outside `.` replay. */
   readonly onModeChange?: (mode: Mode) => void;
+  /** Per-mode label paint policy. Defaults paint every mode's marker. */
+  readonly labelSync?: Partial<Record<Mode, SurfaceSync>>;
+  /** Side of the bar the label draws on. Defaults to the paired `both`. */
+  readonly labelSide?: LabelSide;
+  /**
+   * Enables the NORMAL `Ctrl-X Ctrl-E` chord that opens Pi's external editor.
+   * Off by default, so `Ctrl-X` stays a plain decrement.
+   */
+  readonly externalEditor?: boolean;
+  /**
+   * Opens a file picker and resolves to the `@path` text to insert. When set,
+   * NORMAL `Ctrl-X Ctrl-F` calls it and inserts the result.
+   */
+  readonly filePicker?: () => Promise<string | undefined>;
+  /**
+   * Enables minimal EX. `:` opens an EX line in the composer, `w`/`wq`/`x`
+   * submit, and the `q` family quits. Off by default.
+   */
+  readonly exCommand?: boolean;
 }
 
 /** Where a caret sits in a prompt: the row, and the cell within that row. */
 interface PromptCursor {
   readonly line: number;
   readonly col: number;
+}
+
+/** Pi's editor action handlers, used to invoke the external editor. */
+interface EditorActions {
+  actionHandlers?: Map<string, () => void | Promise<void>>;
 }
 
 interface EditorLike {
@@ -208,7 +257,7 @@ interface EditorLike {
     width: number,
   ): Array<{ logicalLine: number; startCol: number; length: number }>;
   tui?: {
-    terminal?: { rows?: number; columns?: number };
+    terminal?: { rows?: number; columns?: number; write?(data: string): void };
     requestRender?(): void;
     getShowHardwareCursor?(): boolean;
     /** Pi's last layout frame, which its fullscreen renderer keeps. */
@@ -313,6 +362,7 @@ class SearchBoxView {
   }
 
   render(_width: number): string[] {
+    this.session.syncCursorShape();
     return [...(this.session.boxFrame()?.rows ?? [])];
   }
 
@@ -352,6 +402,8 @@ class PromptSession {
   private lastChange: string[] | null = null;
   private replaying = false;
   private suppressRecord = false;
+  /** Timer that ends a `Ctrl-X` chord. Undefined when no chord is open. */
+  private ctrlXTimer: ReturnType<typeof setTimeout> | undefined;
   private blockInsert: {
     readonly targets: ReadonlyArray<{
       readonly row: number;
@@ -370,6 +422,10 @@ class PromptSession {
   private clipboardWrite: Promise<void> = Promise.resolve();
   /** The box over the rows above the bar, while a query is typed. */
   private searchOverlay: { hide(): void } | null = null;
+  /** The last cursor shape written to the terminal, to avoid repeat writes. */
+  private lastCursorShape: string | null = null;
+  /** The EX command line being typed, or null when EX is closed. */
+  private exBuffer: string | null = null;
   /** The overlay options that place that box, updated before every frame. */
   private searchBoxOptions: Record<string, unknown> | null = null;
   /**
@@ -394,6 +450,9 @@ class PromptSession {
       autowrap: options.autowrap ?? DEFAULT_OPTS.autowrap,
       smartindent: options.smartindent ?? DEFAULT_OPTS.smartindent,
       smartcase: options.smartcase ?? DEFAULT_OPTS.smartcase,
+      changeWritesRegister:
+        options.changeWritesRegister ?? DEFAULT_CHANGE_WRITES_REGISTER,
+      cursorShape: options.cursorShape ?? DEFAULT_CURSOR_SHAPE,
       readClipboard: options.readClipboard ?? readClipboard,
       copy: options.copy ?? writeClipboard,
       notify: options.notify ?? (() => {}),
@@ -406,6 +465,11 @@ class PromptSession {
       borderBottom: options.borderBottom ?? null,
       promptMarker: options.promptMarker ?? null,
       onModeChange: options.onModeChange ?? (() => {}),
+      externalEditor: options.externalEditor ?? false,
+      filePicker: options.filePicker,
+      labelSync: options.labelSync,
+      labelSide: options.labelSide,
+      exCommand: options.exCommand ?? false,
     };
     this.style = this.options.style;
     this.state = this.readState("insert");
@@ -429,6 +493,7 @@ class PromptSession {
       historyStep: (direction) => this.historyStep(direction),
       submit: () => this.submitBar(),
       followUp: () => this.followUpBar(),
+      changeWritesRegister: this.options.changeWritesRegister,
     };
     this.runner = promptRunner(hooks);
     this.operator = promptOperator(hooks);
@@ -481,6 +546,32 @@ class PromptSession {
     }
   }
 
+  /** Write the terminal cursor shape for the current mode, when enabled. */
+  syncCursorShape(): void {
+    if (!this.options.cursorShape) return;
+    // The TUI hides the hardware cursor by default, which also hides the
+    // DECSCUSR shape and the terminal's own cursor look. Show it so the
+    // shape and any native cursor smear reach the screen.
+    const tui = this.editor.tui as
+      | { setShowHardwareCursor?: (enabled: boolean) => void }
+      | undefined;
+    if (tui?.setShowHardwareCursor && !this.hardwareCursorShown) {
+      tui.setShowHardwareCursor(true);
+      this.hardwareCursorShown = true;
+    }
+    const shape = cursorShapeFor(this.state.mode);
+    if (shape === this.lastCursorShape) return;
+    // `tui.terminal` is the real writer; the editor's own `tui` field is a
+    // TUI, so reading `tui.terminal.write` there misses it.
+    const written =
+      writeCursorShape(this.editor.tui, shape) ||
+      writeCursorShape({ terminal: this.editor.tui?.terminal }, shape);
+    if (written) this.lastCursorShape = shape;
+  }
+
+  private hardwareCursorShown = false;
+  private swallowEscape = false;
+
   /** Start INSERT from the editor's caret, recording `key` for `.`. */
   private startInsert(key: "i" | "a"): void {
     this.setState(this.readState("insert"));
@@ -493,6 +584,10 @@ class PromptSession {
   }
 
   handleInput(data: string): void {
+    if (this.exBuffer !== null) {
+      this.inputEx(data);
+      return;
+    }
     if (this.state.mode === "insert" || this.state.mode === "replace") {
       this.inputInsert(data);
       return;
@@ -668,6 +763,20 @@ class PromptSession {
     this.state = { ...this.state, wantCol: null };
     if (this.state.mode === "replace") {
       this.replaceKey(data, tokens);
+      return;
+    }
+    // INSERT scrolls by half a page on Ctrl-D and Ctrl-U, as the Neovim
+    // config does, instead of letting Pi's exit binding fire.
+    if (
+      tokens.length === 1 &&
+      (tokens[0] === "ctrl+d" || tokens[0] === "ctrl+u")
+    ) {
+      this.state = runAction(
+        this.state,
+        tokens[0] === "ctrl+d" ? "halfPageDown" : "halfPageUp",
+        this.effects,
+      );
+      this.writeState(this.state);
       return;
     }
     const autoRow = this.autoIndentedRow;
@@ -990,7 +1099,18 @@ class PromptSession {
     if (tokens.length === 0 && this.state.mode === "search") {
       this.state = typeSearchText(this.state, data);
     }
-    for (const token of tokens) {
+    if (this.takeCtrlXChord(tokens, data)) return;
+    if (
+      this.options.exCommand === true &&
+      tokens.length === 1 &&
+      tokens[0] === ":" &&
+      isIdle(this.state)
+    ) {
+      this.openEx();
+      return;
+    }
+    for (const rawToken of tokens) {
+      let token = rawToken;
       if (!this.replaying)
         this.pendingRecord.push(dataFor(tokens, data, token));
       if (this.state.replaceWaiting !== null) {
@@ -1004,14 +1124,25 @@ class PromptSession {
         continue;
       }
       // A key the prompt knows nothing about belongs to Pi in NORMAL: Enter
-      // submits, Tab completes, and Ctrl shortcuts keep their meaning.
-      if (this.unhandled(token)) {
+      // submits, Tab completes, and Ctrl shortcuts keep their meaning. An open
+      // leap session keeps every key, so Escape exits leap instead of Pi. Pi
+      // flushes a lone ESC with the next key, so the flush's second escape
+      // gets swallowed here too.
+      if (this.swallowEscape) {
+        this.swallowEscape = false;
+        if (token === "escape" || token === "ctrl+[") continue;
+        // Pi flushes the buffered ESC with the next key as alt+key: replay
+        // that key plainly, like leap.nvim feeds an escape-back key back.
+        if (token.startsWith("alt+")) token = token.slice(4);
+      }
+      if (this.unhandled(token) && this.state.leap === null) {
         if (isSpecial(token)) this.forwardKey(data);
         break;
       }
       this.autoIndentedRow = null;
       const before = this.editor.getText();
-      const next = handleKey(
+      const wasLeap = this.state.leap !== null;
+      let next = handleKey(
         this.state,
         this.effects,
         token,
@@ -1019,6 +1150,20 @@ class PromptSession {
         [],
         { run: this.runner, operate: this.operator },
       );
+      // A leap key leap.nvim feeds back runs once more as a normal key.
+      if (next.refeedToken !== null) {
+        const refeed = next.refeedToken;
+        next = handleKey(
+          { ...next, refeedToken: null },
+          this.effects,
+          refeed,
+          promptKeymap(this.options.keys, next.mode),
+          [],
+          { run: this.runner, operate: this.operator },
+        );
+      }
+      if (token === "escape" || token === "ctrl+[")
+        this.swallowEscape = this.state.leap !== null;
       if (next.mode === "insert" || next.mode === "replace") {
         this.beginInsert(next);
         continue;
@@ -1026,11 +1171,148 @@ class PromptSession {
       this.setState(next);
       this.writeState(next);
       this.noteChange(before);
+      // A cancel leaves the text as it was, so writeState writes nothing and
+      // the painted labels would stay on screen: ask for the repaint.
+      if (wasLeap && next.leap === null) this.redraw();
     }
     this.redoing = false;
     this.syncSearchBox();
   }
 
+  /** Open the EX line in NORMAL, capturing keys until Enter or Escape. */
+  private openEx(): void {
+    this.exBuffer = "";
+    this.editor.tui?.requestRender?.();
+  }
+
+  /** Ask Pi's TUI to repaint the bar. */
+  private redraw(): void {
+    this.editor.tui?.requestRender?.();
+  }
+
+  /** Handle one key while an EX command line is open. */
+  private inputEx(data: string): void {
+    const tokens = normalizeKey(data, KEY_OPTIONS);
+    if (tokens.includes("escape") || tokens.includes("ctrl+[")) {
+      this.exBuffer = null;
+      this.redraw();
+      return;
+    }
+    if (tokens.includes("enter") || tokens.includes("ctrl+m")) {
+      this.executeEx(this.exBuffer ?? "");
+      return;
+    }
+    if (tokens.includes("backspace")) {
+      if (this.exBuffer === "") {
+        this.exBuffer = null;
+      } else {
+        this.exBuffer = this.exBuffer.slice(0, -1);
+      }
+      this.redraw();
+      return;
+    }
+    const [token] = tokens;
+    if (token === undefined) return;
+    const char = typedChar(token);
+    if (char === null) return;
+    this.exBuffer = (this.exBuffer ?? "") + char;
+    this.redraw();
+  }
+
+  /** Run an EX command line, then close the EX input. */
+  private executeEx(command: string): void {
+    this.exBuffer = null;
+    const parsed = parseEx(command);
+    if (parsed.name === "") {
+      this.redraw();
+      return;
+    }
+    if (parsed.action === "submit") {
+      this.redraw();
+      this.forwardKey("\r");
+      return;
+    }
+    if (parsed.action === "quit") {
+      if (!parsed.force && this.draft() !== "") {
+        this.options.notify(
+          "Prompt is not empty; use :q! to quit anyway",
+          "warning",
+        );
+        this.redraw();
+        return;
+      }
+      this.options.leave({ type: "quit", force: parsed.force });
+      this.redraw();
+      return;
+    }
+    this.options.notify(`Unsupported ex command: :${command}`, "warning");
+    this.redraw();
+  }
+
+  /**
+   * Handle a `Ctrl-X` chord: `Ctrl-X Ctrl-E` opens the external editor.
+   *
+   * @returns True when the chord consumed the input.
+   */
+  private takeCtrlXChord(tokens: string[]): boolean {
+    const token = tokens[0];
+    if (token === undefined) return false;
+    const external = this.options.externalEditor;
+    const picker = this.options.filePicker;
+    if (this.ctrlXTimer === undefined) {
+      if (token !== "ctrl+x" || (external !== true && !picker)) return false;
+      this.ctrlXTimer = setTimeout(() => {
+        this.ctrlXTimer = undefined;
+        this.runDecrement();
+      }, CTRL_X_TIMEOUT_MS);
+      return true;
+    }
+    clearTimeout(this.ctrlXTimer);
+    this.ctrlXTimer = undefined;
+    if (token === "ctrl+e" && external === true) {
+      this.openExternalEditor();
+      return true;
+    }
+    if (token === "ctrl+f" && picker) {
+      void this.openFilePicker();
+      return true;
+    }
+    this.runDecrement();
+    // A repeat `Ctrl-X` only decrements. Any other key still runs its own action.
+    return token === "ctrl+x";
+  }
+
+  /** Apply the decrement action once, without re-entering the `Ctrl-X` chord. */
+  private runDecrement(): void {
+    const before = this.editor.getText();
+    const next = handleKey(
+      this.state,
+      this.effects,
+      "ctrl+x",
+      promptKeymap(this.options.keys, this.state.mode),
+      [],
+      { run: this.runner, operate: this.operator },
+    );
+    if (!this.replaying) this.pendingRecord.push("ctrl+x");
+    this.state = next;
+    this.writeState(next);
+    this.noteChange(before);
+    // A timer has no Pi render cycle, so ask for the repaint that shows the edit.
+    this.redraw();
+  }
+
+  /** Invoke Pi's external editor action on the wrapped editor, when present. */
+  private openExternalEditor(): void {
+    const handlers = (this.editor as unknown as EditorActions).actionHandlers;
+    void handlers?.get("app.editor.external")?.();
+  }
+
+  /** Run the file picker and insert its `@path` result at the cursor. */
+  private async openFilePicker(): Promise<void> {
+    const text = await this.options.filePicker?.();
+    if (text === undefined || text === "") return;
+    this.editor.handleInput(text);
+  }
   /**
    * Paint what NORMAL shows over Pi's own rendered prompt: the matches of the
    * last search and the cells a Visual selection covers. A query being typed
@@ -1038,23 +1320,101 @@ class PromptSession {
    * when the TUI cannot put an overlay there.
    */
   paint(lines: string[], width: number): string[] {
-    const painted = this.paintMarker(this.paintMarks(lines, width), width);
+    this.syncCursorShape();
+    if (this.exBuffer !== null) return this.paintEx(lines);
+    const [painted, markerCols] = this.paintMarker(
+      this.paintMarks(lines, width),
+      width,
+    );
     const prompt = this.state.prompt;
-    if (prompt === null) return painted;
+    if (prompt === null) return this.paintLeap(painted, width, markerCols);
     const background = this.queryOwnsCursor()
       ? painted.map((line) => line.replace(PI_MARKER, ""))
       : painted;
     if (this.searchOverlay === null)
-      return this.paintQuery(background, width, prompt);
+      return this.paintLeap(
+        this.paintQuery(background, width, prompt),
+        width,
+        markerCols,
+      );
     this.placeSearchBox();
-    return background;
+    return this.paintLeap(background, width, markerCols);
   }
 
-  /** Draw the mode marker on the bar's first line when the option gives a paint. */
-  private paintMarker(lines: string[], width: number): string[] {
+  /** Colour a bar fragment with a theme token, or leave it plain without one. */
+  private styled(text: string, token: ThemeToken): string {
+    return this.options.theme?.fg(token, text) ?? text;
+  }
+
+  /** Draw the EX command line over the bar's first text line. */
+  private paintEx(lines: string[]): string[] {
+    if (lines.length < 3) return lines;
+    const out = [...lines];
+    out[1] = this.styled(`:${this.exBuffer ?? ""}`, "accent");
+    for (let i = 2; i < out.length - 1; i++) out[i] = "";
+    return out;
+  }
+
+  /** Draw the open Leap session's labels over the bar's text lines. */
+  private paintLeap(
+    lines: string[],
+    width: number,
+    markerCols: number,
+  ): string[] {
+    const leap = this.state.leap;
+    // A label shows as soon as the pattern names a match, at one character too.
+    if (leap === null || leap.targets.length === 0) return lines;
+    const layout = this.editor.buildVisualLineMap?.(
+      this.editor.lastWidth ?? width,
+    );
+    if (layout === undefined) return lines;
+    const maxPadding = Math.max(0, Math.floor((width - 1) / 2));
+    const padding = Math.min(this.editor.getPaddingX?.() ?? 0, maxPadding);
+    const offset = this.editor.scrollOffset ?? 0;
+    const visible = this.editor.renderedVisibleLineCount ?? 0;
+    // A colliding label blanks its cell instead of painting a letter.
+    const blanked = resolveLeapConflicts(leap.targets);
+    const out = [...lines];
+    for (let index = 0; index < visible; index++) {
+      const segment = layout[offset + index];
+      if (segment === undefined) continue;
+      const labels = leap.targets
+        .map((target, targetIndex) => ({ target, targetIndex }))
+        .filter(({ target }) => target.pos.row === segment.logicalLine);
+      if (labels.length === 0) continue;
+      let line = out[index + 1];
+      if (line === undefined) continue;
+      // Only the marker's row shifts its text right; the rest keep the padding.
+      const start = index === 0 ? padding + markerCols : padding;
+      for (const { target, targetIndex } of labels) {
+        const col = start + target.pos.col - segment.startCol;
+        if (target.label !== "")
+          line =
+            replaceCell(
+              line,
+              col,
+              blanked[targetIndex] ? " " : paintLeapLabel(target.label),
+            ) ?? line;
+      }
+      out[index + 1] = line;
+    }
+    return out;
+  }
+
+  /**
+   * Draw the mode marker, and report the columns it puts before the first
+   * text row.
+   */
+  private paintMarker(lines: string[], width: number): [string[], number] {
+    const mode = this.state.mode;
+    const policy = this.options.labelSync?.[mode] ?? "mode";
+    if (policy === "host") return [lines, 0];
     const paint = this.options.promptMarker;
-    if (paint === null) return lines;
-    return paintMarker(lines, width, this.state.mode, paint);
+    if (paint === null) return [lines, 0];
+    const side = this.options.labelSide ?? DEFAULT_LABEL_SIDE;
+    const taken = markerWidth(mode, width);
+    const painted = paintMarker(lines, width, mode, paint, side);
+    return [painted, side === "right" ? 0 : taken];
   }
 
   /** Paint the search matches and, in a Visual mode, the selected cells. */
@@ -1483,6 +1843,9 @@ class PromptSession {
       this.editor.pushUndoSnapshot?.();
     }
     this.setState(state);
+    // Pi repaints on the next frame and may leave the hardware cursor as it
+    // is, so ask for the shape the new mode wants right away.
+    this.syncCursorShape();
     this.blockUndoKeep = block ? this.undoDepth() : null;
     this.replaceOriginal =
       state.mode === "replace"
@@ -1651,24 +2014,24 @@ class PromptSession {
     const snapshot = this.redoStack.pop();
     if (snapshot === undefined) return this.state;
     const state = this.readState("normal");
+    const row = clamp(
+      snapshot.cursor.line,
+      0,
+      Math.max(0, snapshot.lines.length - 1),
+    );
+    const col = clampCol({ lines: snapshot.lines }, row, snapshot.cursor.col);
     this.redoing = true;
-    const restored: State = {
+    // Pi's own undo holds the restored text, so writeState must not push a
+    // snapshot: that would clear the redo stack and leave the text stale.
+    this.writeState({
       ...state,
       lines: [...snapshot.lines],
-      cursor: {
-        row: clamp(
-          snapshot.cursor.line,
-          0,
-          Math.max(0, snapshot.lines.length - 1),
-        ),
-        col: 0,
-      },
-    };
-    this.writeState(restored);
-    this.setState(restored);
+      cursor: { row, col },
+    });
+    this.state = { ...state, lines: [...snapshot.lines], cursor: { row, col } };
     this.redoing = false;
     this.suppressRecord = true;
-    return restored;
+    return this.state;
   }
 
   /** Where an asynchronous put puts its text, and how it gets there. */
@@ -1816,6 +2179,8 @@ interface PromptHooks {
   readonly smartindent: boolean;
   /** Record a blank row whose whitespace was seeded by smartindent. */
   noteAutoIndent(row: number): void;
+  /** Whether `c`, `C` and `x` store the text they remove. */
+  readonly changeWritesRegister: boolean;
   /** Take the editor back one change. */
   undo(): State;
   /** Put back the change the last undo took away. */
@@ -1869,6 +2234,26 @@ function rememberRows(
 }
 
 /** Remember a Visual selection before an edit replaces or removes it. */
+/** The actions `vimify.opts.changeWritesRegister` gates: vim's `c`, `C`, `x`. */
+const CHANGE_ACTIONS: ReadonlySet<Action> = new Set([
+  "change",
+  "changeToEnd",
+  "deleteChar",
+]);
+
+/**
+ * Whether `action` stores its text in the register. The black-hole register
+ * never writes, and `changeWritesRegister` off drops the change family.
+ */
+function registerWrites(
+  state: State,
+  action: Action,
+  changeWritesRegister: boolean,
+): boolean {
+  if (state.registerName === "_") return false;
+  return !CHANGE_ACTIONS.has(action) || changeWritesRegister;
+}
+
 function rememberSelection(state: State, effects: ActionEffects): State {
   const bounds = selectionBounds(state);
   if (bounds === null) return state;
@@ -1931,13 +2316,21 @@ function applyOperator(
   range: OperatorRange,
   hooks: PromptHooks,
 ): State {
+  const skipRegister = !registerWrites(
+    state,
+    action,
+    hooks.changeWritesRegister,
+  );
   if (action === "yank") {
+    if (skipRegister) return clearOperator(state);
     return range.linewise
       ? copyRows(state, effects, range.start.row, range.end.row)
       : copyRange(state, effects, range.start, range.end);
   }
   if (action === "delete" || action === "change") {
-    const kept = keepRange(state, effects, range);
+    const kept = skipRegister
+      ? clearOperator(state)
+      : keepRange(state, effects, range);
     if (action === "delete") {
       return range.linewise
         ? deleteRows(kept, range.start.row, range.end.row)
@@ -2045,10 +2438,14 @@ function runEdit(
       if (isVisualMode(state.mode))
         return runAction(state, "swapEnds", effects);
       return openLine(state, state.cursor.row + 1, hooks);
+    case "openBelowNormal":
+      return openLineNormal(state, state.cursor.row + 1);
     case "openAbove":
       if (isVisualMode(state.mode))
         return runAction(state, "swapSides", effects);
       return openLine(state, state.cursor.row, hooks);
+    case "openAboveNormal":
+      return openLineNormal(state, state.cursor.row);
     case "replaceMode":
       return { ...state, mode: "replace", cursor: state.cursor };
     case "delete":
@@ -2057,17 +2454,21 @@ function runEdit(
         : clearOperator(state);
     case "change":
       return isVisualMode(state.mode)
-        ? changeSelection(rememberSelection(state, effects), hooks)
+        ? changeSelection(
+            registerWrites(state, action, hooks.changeWritesRegister)
+              ? rememberSelection(state, effects)
+              : state,
+            hooks,
+          )
         : clearOperator(state);
     case "deleteChar": {
       if (isVisualMode(state.mode))
         return deleteSelection(rememberSelection(state, effects));
       const end = targetAfter(state, count - 1);
-      return deleteChars(
-        rememberChars(state, effects, state.cursor, end),
-        state.cursor,
-        end,
-      );
+      const kept = registerWrites(state, action, hooks.changeWritesRegister)
+        ? rememberChars(state, effects, state.cursor, end)
+        : state;
+      return deleteChars(kept, state.cursor, end);
     }
     case "deleteCharBackward": {
       const end = previousPos(state, state.cursor);
@@ -2118,15 +2519,16 @@ function runEdit(
         },
       };
     }
-    case "changeToEnd":
-      return changeChars(
-        rememberChars(state, effects, state.cursor, {
-          row: state.cursor.row,
-          col: lineLength(state, state.cursor.row),
-        }),
-        state.cursor,
-        { row: state.cursor.row, col: lineLength(state, state.cursor.row) },
-      );
+    case "changeToEnd": {
+      const end = {
+        row: state.cursor.row,
+        col: lineLength(state, state.cursor.row),
+      };
+      const kept = registerWrites(state, action, hooks.changeWritesRegister)
+        ? rememberChars(state, effects, state.cursor, end)
+        : state;
+      return changeChars(kept, state.cursor, end);
+    }
     case "deleteToEnd": {
       const end = {
         row: state.cursor.row,
@@ -2193,6 +2595,10 @@ function runEdit(
       return hooks.changeJump(state, -1, count);
     case "changeNewer":
       return hooks.changeJump(state, 1, count);
+    case "increment":
+      return applyIncrement(state, count, 1n);
+    case "decrement":
+      return applyIncrement(state, count, -1n);
     case "cancel":
       return isVisualMode(state.mode)
         ? leaveVisual(state)
@@ -2256,6 +2662,13 @@ function openLine(state: State, row: number, hooks: PromptHooks): State {
   }
   const at = insertAt(state, { row, col: indent.length });
   return { ...at, lines, cursor: { row, col: indent.length } };
+}
+
+/** Open a row like `openLine`, but keep NORMAL so the leader binds stay put. */
+function openLineNormal(state: State, row: number): State {
+  const lines = [...state.lines];
+  lines.splice(row, 0, "");
+  return { ...state, lines, cursor: { row, col: 0 } };
 }
 
 /** Remove `start` through `end` as characters, keeping the rows around them. */
@@ -2365,6 +2778,19 @@ function deleteBlock(state: State, bounds: Bounds): State {
 }
 
 /** Toggle the character under the cursor and step right, as `~` does. */
+/** Add `delta` to the number at the cursor, or leave the state alone. */
+function applyIncrement(state: State, count: number, delta: bigint): State {
+  const line = state.lines[state.cursor.row] ?? "";
+  const result = incrementNumber(line, state.cursor.col, delta * BigInt(count));
+  if (result === null) return state;
+  const lines = [...state.lines];
+  lines[state.cursor.row] = result.line;
+  return place(state, lines, {
+    row: state.cursor.row,
+    col: result.cursorCol,
+  });
+}
+
 function toggleChar(state: State, count: number): State {
   const lines = [...state.lines];
   let { row, col } = state.cursor;
@@ -2883,6 +3309,10 @@ export function pasteIntoPrompt(
   promptEditor?.paste(register, after, count);
 }
 
+/** Pi's own prompt editor, used when no other extension fills the slot. */
+const PI_EDITOR = (...args: unknown[]): unknown =>
+  new CustomEditor(...(args as ConstructorParameters<typeof CustomEditor>));
+
 /**
  * Wrap the prompt editor so a `toTranscript` key enters the reader.
  *
@@ -2911,9 +3341,16 @@ export function installPromptEntry(
   const previous = getEditorComponent.call(ui) as
     | ((...args: unknown[]) => EditorLike | undefined)
     | undefined;
-  if (typeof previous !== "function" || OURS in previous) return undefined;
+  if (previous !== undefined) {
+    if (typeof previous !== "function" || OURS in previous) return undefined;
+  }
+  // An empty slot means no other extension built an editor, so wrap Pi's own.
+  // Pi copies its text, appearance and handlers onto whatever the slot builds.
+  const base = (previous ?? PI_EDITOR) as (
+    ...args: unknown[]
+  ) => EditorLike | undefined;
   const factory = (...args: unknown[]): EditorLike | undefined => {
-    const editor = previous(...args);
+    const editor = base(...args);
     if (editor === undefined || typeof editor.handleInput !== "function") {
       return editor;
     }
@@ -3056,6 +3493,47 @@ function paintPromptMarks(
   if (last < line.length) text(line.slice(last));
   flush();
   return out;
+}
+
+/**
+ * Replace one display column of a rendered row, leaving its escapes in place.
+ *
+ * `cells` expects a row stripped of colours, so a styled row needs this walk.
+ * An escape counts no column, and only the text around it moves.
+ *
+ * @param line - Row as Pi drew it, escapes included.
+ * @param col - Display column to replace, counted over the row's text.
+ * @param text - What to draw there, styling included.
+ * @returns The new row, or undefined when `col` names no text cell.
+ */
+function replaceCell(
+  line: string,
+  col: number,
+  text: string,
+): string | undefined {
+  let out = "";
+  let at = 0;
+  let done = false;
+  let last = 0;
+  const draw = (chunk: string): void => {
+    for (const { segment } of GRAPHEMES.segment(chunk)) {
+      const width = visibleWidth(segment);
+      if (!done && at <= col && col < at + width) {
+        out += text;
+        done = true;
+      } else {
+        out += segment;
+      }
+      at += width;
+    }
+  };
+  for (const match of line.matchAll(ESCAPE)) {
+    if (match.index > last) draw(line.slice(last, match.index));
+    out += match[0];
+    last = match.index + match[0].length;
+  }
+  if (last < line.length) draw(line.slice(last));
+  return done ? out : undefined;
 }
 
 /**

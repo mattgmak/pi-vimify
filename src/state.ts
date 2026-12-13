@@ -9,6 +9,7 @@
 import { cells, GRAPHEMES, PRINTABLE_ASCII } from "./cells.ts";
 import { DEFAULT_OPTS } from "./config.ts";
 import type { Action } from "./keys.ts";
+import type { LeapWaiting } from "./leap.ts";
 import type { Register } from "./register.ts";
 import type { SearchPrompt } from "./search.ts";
 import type { Bounds, CharMotion, Pos } from "./text.ts";
@@ -203,6 +204,13 @@ export interface State {
    */
   readonly objectKeys: readonly string[];
   /**
+   * Name of the object that last drove a visual selection. `objectRepeats`
+   * counts presses of that same key. Vim grows the selection by one object
+   * per repeat.
+   */
+  readonly lastObject: string | null;
+  readonly objectRepeats: number;
+  /**
    * The last yank, with the shape the clipboard takes: whole rows end with a
    * newline and a block's rows are its own. `p` and `P` put it where there is
    * no clipboard to read; null before the first yank.
@@ -216,6 +224,14 @@ export interface State {
   readonly operatorKeys: readonly string[];
   /** A surround action waiting for its motion, target or character. */
   readonly surround: SurroundWaiting | null;
+  /** A live Leap session, or null when none is open. */
+  readonly leap: LeapWaiting | null;
+  /** A leap key leap.nvim feeds back after the session ends. */
+  readonly refeedToken: string | null;
+  /** Whether the quote key waits for a register name. */
+  readonly registerWaiting: boolean;
+  /** The register name chosen for the pending operator, or null for unnamed. */
+  readonly registerName: string | null;
   readonly charWaiting: CharWaiting | null;
   /** `r` waiting for its replacement character; the prompt editor's own. */
   readonly replaceWaiting: number | null;
@@ -339,11 +355,17 @@ export function createState(
     anchor: null,
     lastVisual: null,
     objectKeys: [],
+    lastObject: null,
+    objectRepeats: 1,
     register: null,
     pending: [],
     operator: null,
     operatorKeys: [],
     surround: null,
+    leap: null,
+    refeedToken: null,
+    registerWaiting: false,
+    registerName: null,
     charWaiting: null,
     replaceWaiting: null,
     charSearch: null,
@@ -433,6 +455,7 @@ export function isIdle(state: State): boolean {
     state.replaceWaiting === null &&
     state.markWaiting === null &&
     state.objectKeys.length === 0 &&
+    state.leap === null &&
     state.prompt === null
   );
 }
@@ -452,6 +475,10 @@ export function clearOperator(state: State): State {
     charWaiting: null,
     replaceWaiting: null,
     surround: null,
+    leap: null,
+    refeedToken: null,
+    registerWaiting: false,
+    registerName: null,
     count: null,
   };
 }

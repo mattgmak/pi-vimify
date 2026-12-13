@@ -29,6 +29,8 @@ import {
   SEP,
   ZONES,
 } from "./keys.ts";
+import type { Mode } from "./state.ts";
+import { TARGETS_OBJECT_KEYS, TARGETS_OBJECTS } from "./targets-objects.ts";
 import type { ObjectDefinition } from "./text.ts";
 
 /** Settings object that holds the reader's configuration. */
@@ -46,6 +48,62 @@ type CursorMode = (typeof CURSOR_MODES)[number];
 
 /** The shapes `vimify.opts.cursor` names; a mode it leaves out keeps the terminal's. */
 export type CursorShapes = Readonly<Partial<Record<CursorMode, CursorShape>>>;
+
+/** Whether the prompt sets the terminal cursor shape per mode. */
+export const DEFAULT_CURSOR_SHAPE = false;
+
+/** Whether NORMAL binds Backspace to the Leap two-key jump. */
+export const DEFAULT_LEAP = true;
+
+/** Whether the prompt binds the surround keys. */
+export const DEFAULT_SURROUND = true;
+
+/** Whether `w`, `b`, `e` and `ge` split subwords. */
+export const DEFAULT_SUBWORD = false;
+
+/** Whether the prompt binds the targets.vim text objects. */
+export const DEFAULT_TARGETS = false;
+
+/** Whether NORMAL `Ctrl-X Ctrl-E` opens Pi's external editor. */
+export const DEFAULT_EXTERNAL_EDITOR = false;
+
+/** Whether `:` opens the minimal EX line. */
+export const DEFAULT_EX_COMMAND = false;
+
+/** Whether `c` and `s` write the changed text to the unnamed register. */
+export const DEFAULT_CHANGE_WRITES_REGISTER = true;
+
+/** Whether NORMAL binds `U` to redo, as Neovim's default does. */
+export const DEFAULT_UPPERCASE_REDO = false;
+
+/** Whether Visual `p` puts before the selection, as Neovim's `p` to `P` does. */
+export const DEFAULT_VISUAL_PUT_BEFORE = false;
+
+/** Where a surface gets its colour: Pi's own, the mode's, or the thinking colour. */
+export type SurfaceSync = "host" | "mode" | "thinking";
+
+/**
+ * The side of the bar a label draws on. `both` pairs the block letter on the
+ * left of the composer text with the mode word on the bar's lower right.
+ */
+export type LabelSide = "left" | "right" | "both";
+
+/** The label paint policy for each mode, `vimify.opts.labelSync`. */
+export type LabelSyncMap = Partial<Record<Mode, SurfaceSync>>;
+
+/** The default label policy: every mode paints its marker in the mode colour. */
+export const DEFAULT_LABEL_SYNC: Record<Mode, SurfaceSync> = {
+  normal: "mode",
+  insert: "mode",
+  replace: "mode",
+  search: "mode",
+  visual: "mode",
+  "visual-line": "mode",
+  "visual-block": "mode",
+};
+
+/** The default label side: the paired block letter and mode word. */
+export const DEFAULT_LABEL_SIDE: LabelSide = "both";
 
 /** Colours the prompt bar's upper and lower border lines in INSERT mode. */
 export interface InsertBorder {
@@ -238,8 +296,8 @@ export const DEFAULT_KEYS: {
       "gk": "displayUp",
       "g<up>": "displayUp",
       "h": "left",
-      "backspace": "left",
       "ctrl+h": "left",
+      "backspace": "left",
       "left": "left",
       "l": "right",
       "right": "right",
@@ -393,7 +451,6 @@ export const DEFAULT_KEYS: {
       "gk": "displayUp",
       "g<up>": "displayUp",
       "h": "left",
-      "backspace": "left",
       "ctrl+h": "left",
       "left": "left",
       "l": "right",
@@ -486,6 +543,8 @@ export const DEFAULT_KEYS: {
       "iw": "innerWord",
       "aw": "outerWord",
       "iW": "innerBigWord",
+      "iq": "innerQuote",
+      "aq": "outerQuote",
       "aW": "outerBigWord",
       "ip": "innerParagraph",
       "ap": "outerParagraph",
@@ -530,7 +589,9 @@ export const DEFAULT_KEYS: {
       "gi": "insertLast",
       "A": "insertLineEnd",
       "o": "openBelow",
+      "]<space>": "openBelow",
       "O": "openAbove",
+      "[<space>": "openAbove",
       "R": "replaceMode",
       "d": "delete",
       "dd": "delete",
@@ -558,6 +619,11 @@ export const DEFAULT_KEYS: {
       ".": "repeatChange",
       "g;": "changeOlder",
       "g,": "changeNewer",
+      "<space>]": "openBelowNormal",
+      "<space>[": "openAboveNormal",
+      "ctrl+a": "increment",
+      "ctrl+x": "decrement",
+      '"': "registerSelect",
     },
     x: {
       "enter": "down",
@@ -570,7 +636,6 @@ export const DEFAULT_KEYS: {
       "gk": "displayUp",
       "g<up>": "displayUp",
       "h": "left",
-      "backspace": "left",
       "ctrl+h": "left",
       "left": "left",
       "l": "right",
@@ -662,6 +727,8 @@ export const DEFAULT_KEYS: {
       "iw": "innerWord",
       "aw": "outerWord",
       "iW": "innerBigWord",
+      "iq": "innerQuote",
+      "aq": "outerQuote",
       "aW": "outerBigWord",
       "ip": "innerParagraph",
       "ap": "outerParagraph",
@@ -706,7 +773,9 @@ export const DEFAULT_KEYS: {
       "gi": "insertLast",
       "A": "insertLineEnd",
       "o": "openBelow",
+      "]<space>": "openBelow",
       "O": "openAbove",
+      "[<space>": "openAbove",
       "R": "replaceMode",
       "d": "delete",
       "dd": "delete",
@@ -714,8 +783,6 @@ export const DEFAULT_KEYS: {
       "cc": "change",
       "x": "deleteChar",
       "X": "deleteCharBackward",
-      "s": "substitute",
-      "S": "substituteLine",
       "C": "changeToEnd",
       "D": "deleteToEnd",
       "r": "replaceChar",
@@ -734,6 +801,11 @@ export const DEFAULT_KEYS: {
       ".": "repeatChange",
       "g;": "changeOlder",
       "g,": "changeNewer",
+      "<space>]": "openBelowNormal",
+      "<space>[": "openAboveNormal",
+      "ctrl+a": "increment",
+      "ctrl+x": "decrement",
+      '"': "registerSelect",
     },
   },
 };
@@ -768,6 +840,28 @@ export interface Config {
   readonly smartcase: boolean;
   /** Whether the composer draws the mode marker before its first line. */
   readonly promptMarker: boolean;
+  /** Whether the prompt sets the terminal cursor shape per mode. */
+  readonly cursorShape: boolean;
+  /** Whether NORMAL binds Backspace to the Leap two-key jump. */
+  readonly leap: boolean;
+  /** Whether `w`, `b`, `e` and `ge` split subwords. */
+  readonly subword: boolean;
+  /** Whether the prompt binds the targets.vim text objects. */
+  readonly targets: boolean;
+  /** Whether NORMAL `Ctrl-X Ctrl-E` opens Pi's external editor. */
+  readonly externalEditor: boolean;
+  /** Whether `:` opens the minimal EX line. */
+  readonly exCommand: boolean;
+  /** Whether `c` and `s` write the changed text to the unnamed register. */
+  readonly changeWritesRegister: boolean;
+  /** Whether NORMAL binds `U` to redo. */
+  readonly uppercaseRedo: boolean;
+  /** Whether Visual `p` puts before the selection. */
+  readonly visualPutBefore: boolean;
+  /** Per-mode label paint policy, `vimify.opts.labelSync`. */
+  readonly labelSync: Record<Mode, SurfaceSync>;
+  /** Side of the bar the mode label draws on. */
+  readonly labelSide: LabelSide;
   /** Columns Pi pads every transcript row with, from its `outputPad` setting. */
   readonly pad: number;
   readonly cursor: CursorShapes | undefined;
@@ -836,27 +930,61 @@ export function compileKeys(
  * Visual `S` replaces `substituteLine` there.
  */
 const SURROUND_KEYS: DefaultKeys = {
-  surroundAdd: ["ys"],
-  surroundDelete: ["ds"],
-  surroundChange: ["cs"],
+  // mini.surround keys from the user's Neovim config: sa add, sd delete, sr replace.
+  sa: "surroundAdd",
+  sd: "surroundDelete",
+  sr: "surroundChange",
 };
 
-/** The prompt's defaults with surround on: `S` surrounds instead of substituting. */
-const PROMPT_SURROUND_DEFAULTS: {
-  readonly [Z in "prompt"]: Readonly<
-    Record<ModeOf<"prompt">, DefaultKeys>
-  >;
-} = {
-  prompt: {
-    i: DEFAULT_KEYS.prompt.i,
-    n: { ...DEFAULT_KEYS.prompt.n, ...SURROUND_KEYS },
-    x: {
-      ...DEFAULT_KEYS.prompt.x,
-      ...SURROUND_KEYS,
-      S: "surroundVisual",
-    },
-  },
-};
+/**
+ * The prompt's defaults for NORMAL and a selection, with the optional leap,
+ * targets, redo and put keys merged in when their options are on.
+ */
+function promptModeDefaults(
+  surround: boolean,
+  leap: boolean,
+  targets: boolean,
+  uppercaseRedo: boolean,
+  visualPutBefore: boolean,
+): { readonly n: DefaultKeys; readonly x: DefaultKeys } {
+  const normal: Record<string, DefaultName> = { ...DEFAULT_KEYS.prompt.n };
+  const select: Record<string, DefaultName> = { ...DEFAULT_KEYS.prompt.x };
+  if (leap) {
+    // The user's Neovim maps leap to <BS> and gh, and leap.remote to gs.
+    normal.backspace = "leap";
+    normal.gh = "leap";
+    normal.gs = "leapRemote";
+    select.backspace = "leap";
+    select.gh = "leap";
+    select.gs = "leapRemote";
+  } else {
+    // Without leap the prompt keeps vim's Backspace motion.
+    normal.backspace = "left";
+    select.backspace = "left";
+  }
+  if (targets) {
+    Object.assign(normal, TARGETS_OBJECT_KEYS);
+    Object.assign(select, TARGETS_OBJECT_KEYS);
+  }
+  if (uppercaseRedo) normal.U = "redo";
+  if (visualPutBefore) {
+    select.p = "putBefore";
+    select.P = "putBefore";
+  }
+  if (surround) {
+    Object.assign(normal, SURROUND_KEYS);
+    Object.assign(select, SURROUND_KEYS);
+    // `s` in a selection becomes the pending prefix for sa/sd/sr.
+    delete select.s;
+    // On a selection S runs the surround visual.
+    select.S = "surroundVisual";
+  } else {
+    // Surround off keeps `s` as substitute in a selection.
+    select.s = "substitute";
+    select.S = "substituteLine";
+  }
+  return { n: normal, x: select };
+}
 
 /**
  * Compile the prompt editor's key tables: the actions for the prompt, its
@@ -868,6 +996,10 @@ const PROMPT_SURROUND_DEFAULTS: {
  *   and aborts by. Defaults to the bindings Pi installed for this session.
  * @param surround - Whether the prompt binds the surround keys, from
  *   `vimify.opts.surround`.
+ * @param leap - Whether NORMAL binds Backspace to the Leap jump.
+ * @param targets - Whether the prompt binds the targets.vim text objects.
+ * @param uppercaseRedo - Whether NORMAL binds `U` to redo.
+ * @param visualPutBefore - Whether Visual `p` puts before the selection.
  * @throws Error naming the offending property: unknown name, invalid key, two
  *   names on one sequence, or a count digit in a text object's key.
  */
@@ -875,14 +1007,22 @@ export function compileEditorKeys(
   tables: Partial<Readonly<Record<ModeOf<"prompt">, KeyTable>>> = {},
   keybindings: KeybindingsManager = getKeybindings(),
   surround = DEFAULT_OPTS.surround,
+  leap = DEFAULT_LEAP,
+  targets = DEFAULT_TARGETS,
+  uppercaseRedo = DEFAULT_UPPERCASE_REDO,
+  visualPutBefore = DEFAULT_VISUAL_PUT_BEFORE,
 ): Readonly<Record<ModeOf<"prompt">, Keymap>> {
-  const defaults = surround
-    ? PROMPT_SURROUND_DEFAULTS.prompt
-    : DEFAULT_KEYS.prompt;
+  const defaults = promptModeDefaults(
+    surround,
+    leap,
+    targets,
+    uppercaseRedo,
+    visualPutBefore,
+  );
   return {
-    i: compileMode("prompt", "i", tables.i, defaults.i, keybindings),
-    n: compileMode("prompt", "n", tables.n, defaults.n, keybindings),
-    x: compileMode("prompt", "x", tables.x, defaults.x, keybindings),
+    i: compileMode("prompt", "i", tables.i, DEFAULT_KEYS.prompt.i, keybindings),
+    n: compileMode("prompt", "n", tables.n, defaults.n, keybindings, targets),
+    x: compileMode("prompt", "x", tables.x, defaults.x, keybindings, targets),
   };
 }
 
@@ -894,6 +1034,7 @@ export function compileEditorKeys(
  * @param overrides - The mode's settings, or undefined for its defaults only.
  * @param defaults - The keys the mode binds when the settings say nothing.
  * @param keybindings - Pi's keybindings for the search prompt's own keys.
+ * @param targets - Whether the targets.vim text objects join the catalogue.
  */
 function compileMode(
   zone: KeyZone,
@@ -901,6 +1042,7 @@ function compileMode(
   overrides: KeyTable | undefined,
   defaults: DefaultKeys,
   keybindings: KeybindingsManager,
+  targets = false,
 ): Keymap {
   const definitions = [...ACTIONS.values()].filter((definition) =>
     definition.zones.includes(ACTION_ZONE[zone]),
@@ -914,7 +1056,11 @@ function compileMode(
     overrides ?? {},
     actions,
     // INSERT types, so a text object has nowhere to resolve there.
-    mode === "i" ? undefined : OBJECTS,
+    mode === "i"
+      ? undefined
+      : targets
+        ? new Map([...OBJECTS, ...TARGETS_OBJECTS])
+        : OBJECTS,
   );
   const actionSequences = new Map<string, ActionDefinition>();
   const actionPrefixes = new Set<string>();
@@ -1074,8 +1220,30 @@ export interface Opts {
   readonly smartcase: boolean;
   /** Whether the composer shows the ` N `/` I `/` V `/` L ` mode marker. */
   readonly promptMarker: boolean;
+  /** Whether the prompt sets the terminal cursor shape per mode. */
+  readonly cursorShape: boolean;
   /** Whether the prompt binds the surround keys. */
   readonly surround: boolean;
+  /** Whether NORMAL binds Backspace to the Leap two-key jump. */
+  readonly leap: boolean;
+  /** Whether `w`, `b`, `e` and `ge` split subwords. */
+  readonly subword: boolean;
+  /** Whether the prompt binds the targets.vim text objects. */
+  readonly targets: boolean;
+  /** Whether NORMAL `Ctrl-X Ctrl-E` opens Pi's external editor. */
+  readonly externalEditor: boolean;
+  /** Whether `:` opens the minimal EX line. */
+  readonly exCommand: boolean;
+  /** Whether `c` and `s` write the changed text to the unnamed register. */
+  readonly changeWritesRegister: boolean;
+  /** Whether NORMAL binds `U` to redo. */
+  readonly uppercaseRedo: boolean;
+  /** Whether Visual `p` puts before the selection. */
+  readonly visualPutBefore: boolean;
+  /** Per-mode label paint policy. */
+  readonly labelSync: Record<Mode, SurfaceSync>;
+  /** Side of the bar the mode label draws on. */
+  readonly labelSide: LabelSide;
   /**
    * The prompt bar's border lines in INSERT mode; they start as the palette's
    * `thinkingMedium` colour above and below.
@@ -1096,7 +1264,18 @@ export const DEFAULT_OPTS: Opts = {
   smartindent: false,
   smartcase: true,
   promptMarker: false,
-  surround: true,
+  cursorShape: DEFAULT_CURSOR_SHAPE,
+  surround: DEFAULT_SURROUND,
+  leap: DEFAULT_LEAP,
+  subword: DEFAULT_SUBWORD,
+  targets: DEFAULT_TARGETS,
+  externalEditor: DEFAULT_EXTERNAL_EDITOR,
+  exCommand: DEFAULT_EX_COMMAND,
+  changeWritesRegister: DEFAULT_CHANGE_WRITES_REGISTER,
+  uppercaseRedo: DEFAULT_UPPERCASE_REDO,
+  visualPutBefore: DEFAULT_VISUAL_PUT_BEFORE,
+  labelSync: { ...DEFAULT_LABEL_SYNC },
+  labelSide: DEFAULT_LABEL_SIDE,
   insertBorder: { top: "thinkingMedium", bottom: "thinkingMedium" },
 };
 
@@ -1214,7 +1393,18 @@ export function compileConfig(settings: Settings): Config {
     smartindent: settings.opts.smartindent,
     smartcase: settings.opts.smartcase,
     promptMarker: settings.opts.promptMarker,
+    cursorShape: settings.opts.cursorShape,
     surround: settings.opts.surround,
+    leap: settings.opts.leap,
+    subword: settings.opts.subword,
+    targets: settings.opts.targets,
+    externalEditor: settings.opts.externalEditor,
+    exCommand: settings.opts.exCommand,
+    changeWritesRegister: settings.opts.changeWritesRegister,
+    uppercaseRedo: settings.opts.uppercaseRedo,
+    visualPutBefore: settings.opts.visualPutBefore,
+    labelSync: settings.opts.labelSync,
+    labelSide: settings.opts.labelSide,
     cursor: settings.opts.cursor,
     insertBorder: settings.opts.insertBorder,
     keys: {
@@ -1223,6 +1413,10 @@ export function compileConfig(settings: Settings): Config {
         settings.keys.prompt,
         undefined,
         settings.opts.surround,
+        settings.opts.leap,
+        settings.opts.targets,
+        settings.opts.uppercaseRedo,
+        settings.opts.visualPutBefore,
       ),
     },
   };
@@ -1310,7 +1504,21 @@ function optsSetting(value: unknown): Opts {
     smartindent: booleanSetting("smartindent", opts.smartindent),
     smartcase: booleanSetting("smartcase", opts.smartcase),
     promptMarker: booleanSetting("promptMarker", opts.promptMarker),
+    cursorShape: booleanSetting("cursorShape", opts.cursorShape),
     surround: booleanSetting("surround", opts.surround),
+    leap: booleanSetting("leap", opts.leap),
+    subword: booleanSetting("subword", opts.subword),
+    targets: booleanSetting("targets", opts.targets),
+    externalEditor: booleanSetting("externalEditor", opts.externalEditor),
+    exCommand: booleanSetting("exCommand", opts.exCommand),
+    changeWritesRegister: booleanSetting(
+      "changeWritesRegister",
+      opts.changeWritesRegister,
+    ),
+    uppercaseRedo: booleanSetting("uppercaseRedo", opts.uppercaseRedo),
+    visualPutBefore: booleanSetting("visualPutBefore", opts.visualPutBefore),
+    labelSync: labelSyncSetting(opts.labelSync),
+    labelSide: labelSideSetting(opts.labelSide),
     cursor: cursorSetting(raw.cursor),
     insertBorder: insertBorderSetting(raw.insertBorder),
   };
@@ -1346,7 +1554,16 @@ function booleanSetting(
     | "smartindent"
     | "smartcase"
     | "promptMarker"
-    | "surround",
+    | "cursorShape"
+    | "surround"
+    | "leap"
+    | "subword"
+    | "targets"
+    | "externalEditor"
+    | "exCommand"
+    | "changeWritesRegister"
+    | "uppercaseRedo"
+    | "visualPutBefore",
   value: unknown,
 ): boolean {
   if (typeof value !== "boolean") {
@@ -1378,6 +1595,62 @@ function cursorSetting(value: unknown): CursorShapes | undefined {
     shapes[mode] = shape;
   }
   return shapes;
+}
+
+const SURFACE_SYNCS: readonly SurfaceSync[] = ["host", "mode", "thinking"];
+
+const MODE_NAMES: readonly Mode[] = [
+  "normal",
+  "insert",
+  "replace",
+  "search",
+  "visual",
+  "visual-line",
+  "visual-block",
+];
+
+/** `vimify.opts.labelSync`: the per-mode label paint policy. */
+function labelSyncSetting(value: unknown): Record<Mode, SurfaceSync> {
+  return surfaceSyncSetting("labelSync", value, DEFAULT_LABEL_SYNC);
+}
+
+/** `vimify.opts.labelSide`: the side of the bar a label draws on. */
+function labelSideSetting(value: unknown): LabelSide {
+  if (value === undefined) return DEFAULT_LABEL_SIDE;
+  if (value !== "left" && value !== "right" && value !== "both") {
+    throw new Error(
+      `${SETTINGS_KEY}.opts.labelSide: ${JSON.stringify(value)} is not left, right or both`,
+    );
+  }
+  return value;
+}
+
+/** One of the label settings, merged over its default per mode. */
+function surfaceSyncSetting(
+  name: "labelSync",
+  value: unknown,
+  defaults: Record<Mode, SurfaceSync>,
+): Record<Mode, SurfaceSync> {
+  if (value === undefined) return { ...defaults };
+  if (!isRecord(value)) {
+    throw new Error(`${SETTINGS_KEY}.opts.${name} must be an object`);
+  }
+  const out = { ...defaults };
+  for (const [mode, sync] of Object.entries(value)) {
+    if (!MODE_NAMES.includes(mode as Mode)) {
+      throw new Error(`${SETTINGS_KEY}.opts.${name}.${mode}: not a mode`);
+    }
+    if (
+      typeof sync !== "string" ||
+      !SURFACE_SYNCS.includes(sync as SurfaceSync)
+    ) {
+      throw new Error(
+        `${SETTINGS_KEY}.opts.${name}.${mode}: ${JSON.stringify(sync)} is not host, mode or thinking`,
+      );
+    }
+    out[mode as Mode] = sync as SurfaceSync;
+  }
+  return out;
 }
 
 /** Whether `mode` is one `vimify.opts.cursor` may name. */

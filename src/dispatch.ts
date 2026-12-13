@@ -17,6 +17,16 @@ import {
 import { jumped } from "./jumplist.ts";
 import type { Action, Keymap, Resolution } from "./keys.ts";
 import { resolveKeys, typedChar } from "./keys.ts";
+import {
+  assignLabels,
+  findLeapLabel,
+  findLeapMatches,
+  LEAP_PATTERN_LENGTH,
+  LEAP_SAFE_LABELS,
+  type LeapTarget,
+  type LeapWaiting,
+  nextLeapPattern,
+} from "./leap.ts";
 import { markChar, markPos, setMark } from "./marks.ts";
 import { handleSearchKey } from "./search.ts";
 import {
@@ -25,6 +35,7 @@ import {
   copyRows,
   leaveVisual,
   linewiseRows,
+  selectionBounds,
 } from "./selection.ts";
 import type {
   ActionEffects,
@@ -34,12 +45,7 @@ import type {
   OperatorRange,
   State,
 } from "./state.ts";
-import {
-  clearOperator,
-  firstNonBlank,
-  isVisualMode,
-  move,
-} from "./state.ts";
+import { clearOperator, firstNonBlank, isVisualMode, move } from "./state.ts";
 import {
   type SurroundWaiting,
   surroundAdd,
@@ -166,11 +172,14 @@ const OPERATOR_ACTIONS: ReadonlySet<Action> = new Set<Action>([
   "outdentLine",
 ]);
 
-/** The surround actions, which wait for their motion, target or character. */
-const SURROUND_ACTIONS: ReadonlySet<Action> = new Set<Action>([
-  "surroundAdd",
-  "surroundDelete",
-  "surroundChange",
+/** The surround actions, and the step each one waits for after its key. */
+const SURROUND_KINDS: ReadonlyMap<Action, SurroundWaiting["action"]> = new Map<
+  Action,
+  SurroundWaiting["action"]
+>([
+  ["surroundAdd", "add"],
+  ["surroundDelete", "delete"],
+  ["surroundChange", "change"],
 ]);
 
 /** Whether an action opens an operator, waiting for the motion it covers. */
@@ -224,6 +233,12 @@ export function handleKey(
   if (state.surround !== null) {
     return takeSurroundKey(state, effects, token, keymap);
   }
+  if (state.leap !== null) {
+    return takeLeapKey(state, effects, token, operate);
+  }
+  if (state.registerWaiting) {
+    return takeRegisterKey(state, token);
+  }
   if (state.operator !== null) {
     return handleOperatorKey(
       state,
@@ -275,10 +290,206 @@ export function handleKey(
   }
   const action = countedAction(definition.name, state.count !== null) as Action;
   const next = { ...state, pending: [], count: null };
+  // mini.surround keys stand alone: sa/sd/sr open the surround wait without
+  // an operator prefix, so the wait sets here instead of reaching the runner.
+  const surroundKind = SURROUND_KINDS.get(action);
+  if (surroundKind !== undefined) {
+    const range = visualSurroundRange(state);
+    return {
+      ...clearOperator(next),
+      surround: {
+        action: range === null ? surroundKind : "visual",
+        count: state.count ?? 1,
+        range,
+        target: null,
+        pending: [],
+      },
+    };
+  }
+  if (action === "leap") return { ...next, leap: openLeap(next, null) };
+  if (action === "leapRemote")
+    return { ...next, leap: openLeap(next, "leapRemote") };
+  if (action === "registerSelect")
+    return { ...next, registerWaiting: true, registerName: null };
   return (
     run?.(next, action, effects, state.count ?? undefined, styled) ??
     definition.run(next, action, effects, state.count ?? undefined, styled)
   );
+}
+
+/** Open a Leap session from `origin`, optionally driving `operator`. */
+function takeRegisterKey(state: State, token: string): State {
+  if (token === "escape" || token === "<C-c>") return clearOperator(state);
+  const name = typedChar(token);
+  if (name === null) return clearOperator(state);
+  return clearOperator({
+    ...state,
+    registerWaiting: false,
+    registerName: name,
+  });
+}
+
+function openLeap(state: State, operator: Action | null): LeapWaiting {
+  return {
+    pattern: "",
+    targets: [],
+    complete: false,
+    operator,
+    origin: state.cursor,
+    text: state.lines.join("\n"),
+  };
+}
+
+/**
+ * End a leap session and undo the painted labels. The cover paint writes into
+ * the buffer text, so a cancel restores the text the session opened on.
+ */
+function cancelLeap(state: State, waiting: LeapWaiting): State {
+  const lines = (waiting.text ?? "").split("\n");
+  return {
+    ...state,
+    leap: null,
+    text: waiting.text,
+    lines,
+    cursor: waiting.origin ?? state.cursor,
+  };
+}
+
+/**
+ * The next key of a Leap session: a label jumps, a printable character extends
+ * the pattern, Escape and any other key cancel it. Backspace edits the pattern
+ * while it is short, dropping the last typed char, and an empty pattern
+ * cancels. Once the pattern is full, Enter walks the target list and Backspace
+ * walks it and drops the last char. Any other key ends the session and comes
+ * back, the way leap.nvim feeds an unknown key back to Vim.
+ */
+function takeLeapKey(
+  state: State,
+  effects: ActionEffects,
+  token: string,
+  operate: OperatorApplier,
+): State {
+  const waiting = state.leap;
+  const bare: State = { ...state, leap: null };
+  // Pi buffers a lone ESC and merges it into the next key as alt+key, so the
+  // alt token is the escape signal that actually arrives in the TUI.
+  if (token === "escape" || token.startsWith("alt+"))
+    return cancelLeap(state, waiting);
+  const target = findLeapLabel(waiting.targets, token);
+  if (target !== undefined)
+    // A label jump ends the session and clears every label, like leap.nvim.
+    return {
+      ...applyLeap(bare, effects, waiting, target, operate),
+      leap: null,
+    };
+  // Backspace and Enter walk the target list once the pattern is full. While
+  // the pattern is short they edit it: Backspace drops the last typed char, and
+  // an empty pattern cancels the session.
+  if (token === "enter" || token === "backspace") {
+    if (waiting.pattern === "") return cancelLeap(state, waiting);
+    if (!waiting.complete) {
+      return {
+        ...state,
+        leap: {
+          ...waiting,
+          pattern: waiting.pattern.slice(0, -1),
+          targets: [],
+        },
+      };
+    }
+    const delta = token === "enter" ? 1 : -1;
+    const idx = waiting.targets.findIndex(
+      (entry) =>
+        entry.pos.row === state.cursor.row &&
+        entry.pos.col === state.cursor.col,
+    );
+    const next =
+      waiting.targets[
+        ((idx < 0 ? 0 : idx) + delta + waiting.targets.length) %
+          waiting.targets.length
+      ];
+    if (next === undefined) return state;
+    const walked: State = {
+      ...state,
+      cursor: next.pos,
+      leap: {
+        ...waiting,
+        targets: waiting.targets.map((entry) => ({ ...entry, label: "" })),
+      },
+    };
+    if (token === "enter") return walked;
+    // A full pattern also drops the last typed char, so the session returns to
+    // the short-pattern state the user can edit.
+    return {
+      ...walked,
+      leap: {
+        ...waiting,
+        pattern: waiting.pattern.slice(0, -1),
+        targets: [],
+        complete: false,
+      },
+    };
+  }
+  const char = typedChar(token);
+  if (char === null) return cancelLeap(state, waiting);
+  if (waiting.complete) return { ...bare, refeedToken: token };
+  const pattern = nextLeapPattern(
+    waiting.pattern,
+    char,
+    state.lines,
+    state.cursor,
+  );
+  if (pattern === undefined) return bare;
+  if (pattern.length < LEAP_PATTERN_LENGTH)
+    return { ...state, leap: { ...waiting, pattern, targets: [] } };
+  const matches = findLeapMatches(state.lines, state.cursor, pattern);
+  if (matches.length === 0) return bare;
+  // leap.nvim autojumps only while the safe label set can cover every
+  // needed label, and a lone match jumps at once with no label at all.
+  const autojump = matches.length - 1 <= LEAP_SAFE_LABELS.length;
+  const targets = assignLabels(matches, autojump);
+  if (matches.length === 1) {
+    const only = targets[0];
+    if (only !== undefined)
+      return applyLeap(bare, effects, waiting, only, operate);
+    return bare;
+  }
+  if (autojump) {
+    const first = targets[0];
+    if (first !== undefined)
+      return {
+        ...state,
+        cursor: first.pos,
+        leap: { ...waiting, pattern, targets, complete: true },
+      };
+  }
+  return { ...state, leap: { ...waiting, pattern, targets, complete: true } };
+}
+
+/** Jump to a label, or run the session's operator over [origin, target]. */
+function applyLeap(
+  state: State,
+  effects: ActionEffects,
+  waiting: LeapWaiting,
+  target: LeapTarget,
+  operate: OperatorApplier,
+): State {
+  const moved = move(state, target.pos);
+  if (waiting.operator === "leapRemote")
+    // leap.remote selects from the origin to the target in visual mode.
+    return {
+      ...moved,
+      leap: null,
+      mode: "visual",
+      anchor: waiting.origin ?? moved.cursor,
+    };
+  // A lone match ends the session; with more matches the labels stay painted
+  // so the next label key can jump again.
+  if (waiting.targets.length <= 1) return { ...moved, leap: null };
+  if (waiting.operator === null || waiting.origin === null)
+    return { ...moved, leap: waiting };
+  const range = charRange(state.lines, waiting.origin, target.pos, true, true);
+  return operate({ ...moved, leap: null }, effects, waiting.operator, range);
 }
 
 /** An operator holds until its motion, object or second key arrives. */
@@ -362,17 +573,22 @@ function handleOperatorKey(
     operatorKeys: [],
     count: null,
   };
-  if (SURROUND_ACTIONS.has(action)) {
+  const surroundKind = SURROUND_KINDS.get(action);
+  if (surroundKind !== undefined) {
+    const range = visualSurroundRange(moved);
     return {
       ...clearOperator(moved),
       surround: {
-        action,
+        action: range === null ? surroundKind : "visual",
         count: times,
-        range: null,
+        range,
         target: null,
         pending: [],
       },
     };
+  }
+  if (action === "leap") {
+    return { ...clearOperator(moved), leap: openLeap(state, operator.action) };
   }
   const kind = CHAR_MOTIONS.get(action);
   if (kind !== undefined) {
@@ -598,24 +814,28 @@ function takeSurroundKey(
   const bare: State = { ...state, surround: null };
   if (token === "escape") return bare;
   if (waiting.action === "add" && waiting.range === null) {
-    const found = surroundMotionRange(state, token, keymap, waiting);
-    if (found === "pending")
-      return {
-        ...state,
-        surround: {
-          ...waiting,
-          pending: resolveKeys(keymap, [], token).pending,
-        },
-      };
-    if (found === null) return bare;
-    return { ...state, surround: { ...waiting, range: found, pending: [] } };
+    const motion = surroundMotionRange(state, token, keymap, waiting);
+    if (motion.status === "pending")
+      return { ...state, surround: { ...waiting, pending: motion.pending } };
+    if (motion.status === "none") return bare;
+    return {
+      ...state,
+      surround: { ...waiting, range: motion.range, pending: [] },
+    };
   }
   const char = typedChar(token);
-  if (char === null) return bare;
   if (waiting.action === "change" && waiting.target === null) {
+    if (char === null) return bare;
     return { ...state, surround: { ...waiting, target: char } };
   }
-  const next = applySurround(bare, effects, waiting, char);
+  // A key the map knows still belongs to the surround, so `ysiw` and `ds(`
+  // reach the pair the key names instead of starting another action.
+  const motion =
+    resolveKeys(keymap, [], token).action !== undefined
+      ? (char ?? token)
+      : char;
+  if (motion === null) return bare;
+  const next = applySurround(bare, effects, waiting, motion);
   return next === null ? bare : next;
 }
 
@@ -644,45 +864,63 @@ function applySurround(
       break;
   }
   if (next === null) {
-    effects.notify("Couldn't find that object");
+    effects.notify(`Couldn't find that object ${char}`);
     return null;
   }
   return waiting.action === "visual" ? leaveVisual(next) : next;
 }
 
+/** A selection is the surround range in a selection, as mini.surround does. */
+function visualSurroundRange(state: State): OperatorRange | null {
+  return state.mode === "normal" ? null : selectionBounds(state);
+}
+
+/** Where a surround add stands after one key: still waiting, a range, or nothing. */
+type SurroundMotion =
+  | { readonly status: "pending"; readonly pending: readonly string[] }
+  | { readonly status: "range"; readonly range: OperatorRange }
+  | { readonly status: "none" };
+
 /**
- * The range a surround add takes from a motion, object, or `s` for the row.
- * Returns "pending" while an object's sequence is still incomplete.
+ * The range a surround add takes from a motion, object, or `s` for the row,
+ * the keys still pending, or nothing.
  */
 function surroundMotionRange(
   state: State,
   token: string,
   keymap: Keymap,
   waiting: SurroundWaiting,
-): OperatorRange | "pending" | null {
+): SurroundMotion {
   const object = resolveObjectKeys(keymap, waiting.pending, token);
   if (object.action !== undefined) {
     const spec = object.action.select(state, waiting.count);
     return spec === null
-      ? null
-      : { start: spec.start, end: spec.end, linewise: spec.linewise };
+      ? { status: "none" }
+      : {
+          status: "range",
+          range: { start: spec.start, end: spec.end, linewise: spec.linewise },
+        };
   }
-  if (object.pending.length > 0) return "pending";
+  if (object.pending.length > 0)
+    return { status: "pending", pending: object.pending };
   const resolution = resolveKeys(keymap, [], token);
-  if (resolution.action === undefined) return null;
+  if (resolution.action === undefined) return { status: "none" };
   const action = resolution.action.name as Action;
   if (action === "substitute" || action === "substituteLine") {
     const line = lineAt(state.lines, state.breaks, state.cursor.row);
     const start = firstNonBlank(state, line.start);
     return {
-      start,
-      end: { row: state.cursor.row, col: Math.max(0, line.length - 1) },
-      linewise: false,
+      status: "range",
+      range: {
+        start,
+        end: { row: state.cursor.row, col: Math.max(0, line.length - 1) },
+        linewise: false,
+      },
     };
   }
-  if (!MOTIONS.has(action)) return null;
+  if (!MOTIONS.has(action)) return { status: "none" };
   const target = motionTarget(state, action, waiting.count);
-  if (target === null) return null;
+  if (target === null) return { status: "none" };
   const range = charRange(
     state.lines,
     state.cursor,
@@ -690,7 +928,9 @@ function surroundMotionRange(
     true,
     FORWARD_MOTIONS.has(action),
   );
-  return range === null ? null : { ...range, linewise: false };
+  return range === null
+    ? { status: "none" }
+    : { status: "range", range: { ...range, linewise: false } };
 }
 
 /** `;` and `,` under an operator: cover through the character the last search found. */
@@ -796,11 +1036,37 @@ function selectObject(state: State, definition: ObjectDefinition): State {
   const picked: State = { ...state, objectKeys: [], count: null };
   // An object that surrounds nothing leaves the selection as it was.
   if (object === null) return picked;
+  // Vim grows a visual selection by one object per repeat of the same key.
+  if (state.mode !== "normal" && state.lastObject === definition.name) {
+    const line = state.lines[state.cursor.row] ?? "";
+    let col = state.cursor.col + 1;
+    while (col < line.length && line[col] === " ") col += 1;
+    const next =
+      col < line.length
+        ? definition.select(
+            { ...state, cursor: { row: state.cursor.row, col } },
+            1,
+          )
+        : null;
+    if (next !== null && next.end.col > state.cursor.col) {
+      return {
+        ...picked,
+        mode: next.linewise ? "visual-line" : "visual",
+        anchor: state.anchor ?? state.cursor,
+        cursor: next.end,
+        following: false,
+        lastObject: definition.name,
+        objectRepeats: state.objectRepeats + 1,
+      };
+    }
+  }
   return {
     ...picked,
     mode: object.linewise ? "visual-line" : "visual",
     anchor: object.start,
     cursor: object.end,
     following: false,
+    lastObject: definition.name,
+    objectRepeats: 1,
   };
 }

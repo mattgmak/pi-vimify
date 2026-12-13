@@ -29,11 +29,20 @@ import {
 } from "../src/config.ts";
 import { cursorWidget } from "../src/cursor.ts";
 import {
+  BAR_CURSOR_SHAPE,
+  BLOCK_CURSOR_SHAPE,
+  cursorShapeFor,
+} from "../src/cursor-shape.ts";
+import { parseEx } from "../src/ex.ts";
+import { mention, parseQuery } from "../src/file-picker.ts";
+import {
   canonicalKeyId,
   normalizeKey,
   parseKeySpec,
   resolveKeys as resolveKeysOf,
 } from "../src/keys.ts";
+import { subwordClassAt } from "../src/subword.ts";
+import { TARGETS_OBJECTS } from "../src/targets-objects.ts";
 
 /**
  * Resolve one key against a compiled table, by the name it completes: a keymap
@@ -47,11 +56,21 @@ const resolveKeys = (keymap, pending, token, immediate = false) => {
 };
 
 import { handleKey } from "../src/dispatch.ts";
+import { incrementNumber } from "../src/increment.ts";
 import vimify, { MODE_CHANGED_EVENT } from "../src/index.ts";
+import {
+  assignLabels,
+  findLeapLabel,
+  findLeapMatches,
+  LEAP_LABEL_KEYS,
+  leapPreviewAllowed,
+  nextLeapPattern,
+  paintLeapLabel,
+  resolveLeapConflicts,
+} from "../src/leap.ts";
 import { MarksFinder } from "../src/marks.ts";
 import { markerPaint, markerWidth, paintMarker } from "../src/mode-marker.ts";
 import {
-  borderPaint,
   enterInsert,
   enterInsertAfter,
   installPromptEntry,
@@ -83,7 +102,13 @@ import {
   searchPositions,
 } from "../src/search.ts";
 import { blockObject } from "../src/selection.ts";
-import { createState, scrollBy, setHeight, setLines } from "../src/state.ts";
+import {
+  createState,
+  isIdle,
+  scrollBy,
+  setHeight,
+  setLines,
+} from "../src/state.ts";
 import {
   pairFor,
   surroundAdd,
@@ -232,14 +257,15 @@ const compileReader = (actions = {}, objects = {}, keybindings) => {
 };
 
 /**
- * Compile the prompt's key maps the same way; INSERT keeps only its entry keys.
+ * Compile the prompt's key maps the same way. INSERT keeps only its entry keys.
+ * `surround` picks whether the surround keys take `s` in a selection.
  */
-const compilePrompt = (actions = {}, objects = {}, keybindings) => {
+const compilePrompt = (actions = {}, objects = {}, keybindings, surround) => {
   const table = {
     ...byKey(PROMPT_DEFAULTS, actions),
     ...byKey(PROMPT_DEFAULTS, objects),
   };
-  return compileEditorKeys({ n: table, x: table }, keybindings);
+  return compileEditorKeys({ n: table, x: table }, keybindings, surround);
 };
 
 const keymap = compileReader();
@@ -976,9 +1002,10 @@ describe("vimify", () => {
         transcript.x.objects.actions.keys().toArray().sort(),
       );
       const prompt = config.keys.prompt;
+      // Visual `s` stays a pending prefix for sa/sd/sr, so it leaves the x map.
       assert.deepEqual(
-        prompt.n.actions.keys().toArray().sort(),
-        prompt.x.actions.keys().toArray().sort(),
+        [...prompt.n.actions.keys()].sort().filter((k) => k !== "s"),
+        [...prompt.x.actions.keys()].sort(),
       );
     });
 
@@ -1122,25 +1149,56 @@ describe("vimify", () => {
         { top: "warning", bottom: "#abcdef" },
         "a token and a literal are both settings",
       );
-      assert.deepEqual(
-        readConfig({ vimify: { opts: { insertBorder: { top: "warning" } } } })
-          .insertBorder,
-        { top: "warning", bottom: readConfig({}).insertBorder.bottom },
-        "one line keeps its default",
+    });
+
+    test("vimify.opts.uppercaseRedo is a boolean, false unless set", () => {
+      assert.equal(readConfig({}).uppercaseRedo, false);
+      assert.equal(
+        readConfig({ vimify: { opts: { uppercaseRedo: true } } }).uppercaseRedo,
+        true,
       );
-      for (const bad of [
-        "thinkingMedium",
-        null,
-        { top: "#123456", middle: "#abcdef" },
-        { top: "#xyz" },
-        { top: "not a token" },
-      ]) {
+      for (const bad of [1, "true", null]) {
         assert.throws(
-          () => readConfig({ vimify: { opts: { insertBorder: bad } } }),
-          /vimify\.opts\.insertBorder/,
+          () => readConfig({ vimify: { opts: { uppercaseRedo: bad } } }),
+          /vimify\.opts\.uppercaseRedo/,
           JSON.stringify(bad),
         );
       }
+    });
+
+    test("uppercaseRedo on binds NORMAL U to redo, off binds nothing", () => {
+      const on = compileEditorKeys({}, undefined, false, false, false, true);
+      assert.deepEqual(resolveKeys(on.n, [], "U"), {
+        action: "redo",
+        pending: [],
+      });
+      const off = compileEditorKeys({});
+      assert.deepEqual(resolveKeys(off.n, [], "U"), { pending: [] });
+    });
+
+    test("visualPutBefore on maps Visual p to putBefore, off keeps putAfter", () => {
+      const on = compileEditorKeys(
+        {},
+        undefined,
+        false,
+        false,
+        false,
+        false,
+        true,
+      );
+      assert.deepEqual(resolveKeys(on.x, [], "p"), {
+        action: "putBefore",
+        pending: [],
+      });
+      assert.deepEqual(resolveKeys(on.n, [], "p"), {
+        action: "putAfter",
+        pending: [],
+      });
+      const off = compileEditorKeys({});
+      assert.deepEqual(resolveKeys(off.x, [], "p"), {
+        action: "putAfter",
+        pending: [],
+      });
     });
 
     test("thinking starts folded only when Pi's setting says so", () => {
@@ -6819,10 +6877,16 @@ describe("vimify", () => {
           keys,
           shiftwidth: options.shiftwidth,
           textwidth: options.textwidth,
+          changeWritesRegister: options.changeWritesRegister,
           autowrap: options.autowrap,
           smartindent: options.smartindent,
           borderTop: options.borderTop,
           borderBottom: options.borderBottom,
+          promptMarker: options.promptMarker,
+          labelSync: options.labelSync,
+          labelSide: options.labelSide,
+          externalEditor: options.externalEditor,
+          exCommand: options.exCommand,
           readClipboard: options.readClipboard ?? (async () => calls.clipboard),
           copy:
             options.copy ??
@@ -6909,44 +6973,6 @@ describe("vimify", () => {
       at.type(" gamma");
       assert.equal(at.text(), "alpha bet gamma");
       assert.deepEqual(at.cursor(), { line: 0, col: 15 });
-    });
-
-    test("INSERT paints the bar's two borders, NORMAL keeps Pi's colour", () => {
-      const top = (text) => `T${text}t`;
-      const bottom = (text) => `B${text}b`;
-      const at = open({ borderTop: top, borderBottom: bottom });
-      const rule = "─".repeat(10);
-
-      const inserted = at.editor.render(10);
-      assert.equal(inserted[0], `T${rule}t`, "upper line");
-      assert.equal(inserted.at(-1), `B${rule}b`, "lower line");
-
-      at.leave();
-      const normal = at.editor.render(10);
-      assert.equal(normal[0], rule, "Pi's own colour is back");
-      assert.equal(normal.at(-1), rule);
-    });
-
-    test("borderPaint reads a palette token, then a colour value", () => {
-      const theme = {
-        colors: { thinkingMedium: { kind: "rgb", r: 97, g: 133, b: 204 } },
-        style: (text, { fg }) => `[${fg.r},${fg.g},${fg.b}]${text}`,
-      };
-      assert.equal(
-        borderPaint(theme, "top", "thinkingMedium")("x"),
-        "[97,133,204]x",
-        "the theme's own medium-thinking colour",
-      );
-      assert.equal(
-        borderPaint(theme, "top", "#0000ff")("x"),
-        "[0,0,255]x",
-        "a literal bypasses the palette",
-      );
-      assert.throws(
-        () => borderPaint(theme, "bottom", "orange"),
-        /vimify\.opts\.insertBorder\.bottom/,
-        "an unknown token names the line",
-      );
     });
 
     test("normal mode moves the caret with the reader's motions", () => {
@@ -7359,6 +7385,95 @@ describe("vimify", () => {
         ["alpha ", "beta", "delta "],
         "deletes, changes and yanks all reach the clipboard",
       );
+    });
+
+    test("changeWritesRegister off keeps change out of the register", async () => {
+      const at = open({ changeWritesRegister: false });
+      at.type("alpha beta");
+      at.leave();
+      at.press("fileStart");
+      at.press("yank");
+      at.press("wordNext");
+      await tick();
+      at.press("change");
+      at.press("wordNext");
+      at.type("gamma");
+      at.leave();
+      await tick();
+      assert.deepEqual(
+        at.calls.copied,
+        ["alpha "],
+        "change does not write the register when the option is off",
+      );
+    });
+
+    test("the black-hole register discards yanked text", async () => {
+      const at = open();
+      at.type("alpha beta");
+      at.leave();
+      at.press("fileStart");
+      at.press("yank");
+      at.press("wordNext");
+      await tick();
+      assert.deepEqual(at.calls.copied, ["alpha "]);
+      at.press("registerSelect");
+      at.wrapped.handleInput("_");
+      at.press("yank");
+      at.press("wordNext");
+      await tick();
+      assert.deepEqual(
+        at.calls.copied,
+        ["alpha "],
+        "the black-hole register writes nothing",
+      );
+    });
+
+    test("]<space> opens a line below and [<space> opens one above", () => {
+      const at = open();
+      at.type("alpha");
+      at.leave();
+      at.wrapped.handleInput("]");
+      at.wrapped.handleInput(" ");
+      assert.equal(at.text(), "alpha\n", "]<space> opens a line below");
+      at.leave();
+      at.press("fileStart");
+      at.wrapped.handleInput("[");
+      at.wrapped.handleInput(" ");
+      assert.equal(at.text(), "\nalpha\n", "[<space> opens a line above");
+      at.leave();
+      at.press("fileStart");
+      at.wrapped.handleInput(" ");
+      at.wrapped.handleInput("[");
+      assert.equal(at.text(), "\n\nalpha\n", "<space>[ opens a line above");
+      at.wrapped.handleInput("x");
+      assert.equal(at.text(), "\n\nalpha\n", "<space>[ stays in NORMAL");
+      at.leave();
+      at.press("fileStart");
+      at.wrapped.handleInput(" ");
+      at.wrapped.handleInput("]");
+      assert.equal(at.text(), "\n\n\nalpha\n", "<space>] opens a line below");
+      at.wrapped.handleInput("x");
+      assert.equal(at.text(), "\n\n\nalpha\n", "<space>] stays in NORMAL");
+    });
+
+    test(":q quits an empty draft", () => {
+      const at = open({ exCommand: true });
+      at.leave();
+      at.wrapped.handleInput(":");
+      at.type("q");
+      at.wrapped.handleInput("\r");
+      assert.deepEqual(at.calls.left, [{ type: "quit", force: false }]);
+    });
+
+    test(":q refuses a non-empty draft without a force", () => {
+      const at = open({ exCommand: true });
+      at.type("draft");
+      at.leave();
+      at.wrapped.handleInput(":");
+      at.type("q");
+      at.wrapped.handleInput("\r");
+      assert.deepEqual(at.calls.left, []);
+      assert.match(at.calls.notified.join(" "), /use :q! to quit/u);
     });
 
     test("the force motion makes an operator characterwise and inclusive", async () => {
@@ -7844,6 +7959,44 @@ describe("vimify", () => {
       assert.equal(at.text(), "beta");
     });
 
+    test("redo puts the cursor where the change left it", () => {
+      const at = open();
+      at.type("alpha beta gamma");
+      at.leave();
+      at.press("fileStart");
+      at.press("wordNext");
+      at.press("delete");
+      at.press("wordNext"); // drop "beta "
+      assert.equal(at.text(), "alpha gamma");
+      at.press("undo");
+      assert.equal(at.text(), "alpha beta gamma");
+      at.press("redo");
+      assert.equal(at.text(), "alpha gamma");
+      assert.deepEqual(at.cursor(), { line: 0, col: 6 });
+    });
+
+    test("uppercaseRedo redoes through U and keeps the cursor column", () => {
+      const at = open({
+        keys: compileEditorKeys({}, undefined, false, false, false, true),
+      });
+      at.type("alpha beta gamma");
+      at.leave();
+      at.press("fileStart");
+      at.press("wordNext");
+      at.press("delete");
+      at.press("wordNext");
+      assert.equal(at.text(), "alpha gamma");
+      at.press("undo");
+      assert.equal(at.text(), "alpha beta gamma");
+      at.press("redo");
+      assert.equal(at.text(), "alpha gamma");
+      assert.deepEqual(at.cursor(), { line: 0, col: 6 });
+      at.press("undo");
+      at.press("redo");
+      assert.equal(at.text(), "alpha gamma");
+      assert.deepEqual(at.cursor(), { line: 0, col: 6 });
+    });
+
     test("block inserts put the typed text on every selected row", () => {
       const left = open();
       left.type("aa\nbb\ncc");
@@ -7871,7 +8024,8 @@ describe("vimify", () => {
 
     test("a block change replaces the rectangle on every selected row", () => {
       const replace = (action) => {
-        const at = open();
+        // Surround off keeps `s` as substitute in a selection.
+        const at = open({ keys: compilePrompt({}, {}, keybindings, false) });
         at.type("abcdef\nghijkl\nmnopqr");
         at.leave();
         at.press("fileStart");
@@ -7894,7 +8048,7 @@ describe("vimify", () => {
     });
 
     test("undo and redo take a block change as one step", () => {
-      const at = open();
+      const at = open({ keys: compilePrompt({}, {}, keybindings, false) });
       at.type("abcdef\nghijkl\nmnopqr");
       at.leave();
       at.press("fileStart");
@@ -8866,6 +9020,26 @@ describe("vimify", () => {
       pasteIntoPrompt({ text: "one\ntwo\n", shape: "line" }, true);
       assert.equal(at.text(), "alpha\none\ntwo");
     });
+
+    test("visual S wraps the selection and leaves the register alone", async () => {
+      const at = open({
+        keys: readConfig({ vimify: { opts: { surround: true } } }).keys.prompt,
+      });
+      at.type("hello world");
+      at.leave();
+      at.press("fileStart");
+      at.press("select");
+      at.press("wordEnd");
+      at.wrapped.handleInput("S");
+      at.type("'");
+      await tick();
+      assert.equal(at.text(), "'hello' world");
+      assert.deepEqual(
+        at.calls.copied,
+        [],
+        "surround leaves the register alone",
+      );
+    });
   });
 
   describe("entry", () => {
@@ -9599,9 +9773,8 @@ describe("vimify", () => {
     });
 
     test("every mode names a token the painter uses", () => {
-      const paint = markerPaint({
-        fg: (token, text) => `${token}:${text}`,
-      });
+      const paint = markerPaint({});
+      const seen = new Set();
       for (const mode of [
         "normal",
         "insert",
@@ -9612,8 +9785,11 @@ describe("vimify", () => {
         "visual-block",
       ]) {
         assert.ok(markerWidth(mode, 80) > 0, `${mode} has no marker`);
-        assert.match(paint(mode, "x"), /^[A-Za-z]+:x$/u);
+        const painted = paint(mode, "x");
+        assert.match(painted, /^\x1b\[30;48;5;\d+mx\x1b\[39;49m$/u);
+        seen.add(painted);
       }
+      assert.equal(seen.size, 7, "every mode needs its own background");
     });
 
     test("vimify.opts.promptMarker is off unless set", () => {
@@ -9668,17 +9844,411 @@ describe("vimify", () => {
 
     test("surroundAdd wraps a range in the pair the character names", () => {
       const state = at("hello", 2);
-      const next = surroundAdd(
-        state,
-        { start: { row: 0, col: 0 }, end: { row: 0, col: 4 }, linewise: false },
-        "(",
-      );
-      assert.equal(next.lines[0], "(hello)");
+      const range = {
+        start: { row: 0, col: 0 },
+        end: { row: 0, col: 4 },
+        linewise: false,
+      };
+      assert.equal(surroundAdd(state, range, "(").lines[0], "( hello )");
+      assert.equal(surroundAdd(state, range, ")").lines[0], "(hello)");
     });
 
     test("a letter that names no pair adds nothing", () => {
       assert.equal(pairFor("q"), null);
       assert.equal(pairFor("b")[0], "(");
+    });
+  });
+
+  describe("leap", () => {
+    test("finds matches and assigns labels in order", () => {
+      const matches = findLeapMatches(["alpha beta"], { row: 0, col: 0 }, "b");
+      assert.equal(matches.length, 1);
+      assert.deepEqual(matches[0], { row: 0, col: 6 });
+      const labeled = assignLabels(
+        [
+          { row: 0, col: 0 },
+          { row: 0, col: 6 },
+        ],
+        false,
+      );
+      assert.equal(labeled[0].label, LEAP_LABEL_KEYS[0]);
+      assert.equal(labeled[1].label, LEAP_LABEL_KEYS[1]);
+      assert.equal(findLeapLabel(labeled, LEAP_LABEL_KEYS[1]).pos.col, 6);
+    });
+
+    test("the preview hides word-internal letters", () => {
+      assert.equal(leapPreviewAllowed("", "a", "l"), true);
+      assert.equal(leapPreviewAllowed("a", "l", "p"), false);
+    });
+
+    test("an open leap session counts as held, not idle", () => {
+      const state = createState(["foo bar"], { height: 1 });
+      assert.equal(isIdle(state), true);
+      state.leap = {
+        pattern: "b",
+        targets: [],
+        complete: false,
+        operator: null,
+        origin: null,
+        text: "foo bar",
+      };
+      assert.equal(
+        isIdle(state),
+        false,
+        "a held leap keeps escape out of the reader",
+      );
+    });
+
+    test("any substring matches and smartcase follows the pattern", () => {
+      const inner = findLeapMatches(
+        ["alpha beta gamma"],
+        { row: 0, col: 0 },
+        "am",
+      );
+      assert.ok(
+        inner.some((m) => m.col === 12),
+        "word-internal match",
+      );
+      const upper = findLeapMatches(
+        ["alpha beta gamma"],
+        { row: 0, col: 0 },
+        "PH",
+      );
+      assert.equal(upper.length, 0, "uppercase searches case-sensitively");
+      const lower = findLeapMatches(
+        ["alpha beta gamma"],
+        { row: 0, col: 0 },
+        "ph",
+      );
+      assert.ok(
+        lower.some((m) => m.col === 2),
+        "lowercase folds case",
+      );
+      const behind = findLeapMatches(["alpha beta"], { row: 0, col: 10 }, "et");
+      assert.equal(behind.length, 1, "a match behind the cursor still counts");
+    });
+
+    test("labels paint bold red, as vim's LeapLabels", () => {
+      assert.equal(paintLeapLabel("s"), "\x1b[1;31ms\x1b[22m\x1b[39m");
+    });
+
+    test("a colliding label blanks out, as leap.nvim resolves conflicts", () => {
+      // "aa" matches at cols 1 and 2 of "baaa": adjacent starts collide.
+      const matches = findLeapMatches(["baaa"], { row: 0, col: 0 }, "aa");
+      assert.deepEqual(
+        matches.map((m) => m.col),
+        [1, 2],
+        "the fixture collides",
+      );
+      const targets = assignLabels(matches, false);
+      assert.deepEqual(
+        resolveLeapConflicts(targets),
+        [false, true],
+        "the later label loses",
+      );
+      const far = assignLabels(
+        [
+          { row: 0, col: 0 },
+          { row: 0, col: 5 },
+        ],
+        false,
+      );
+      assert.deepEqual(
+        resolveLeapConflicts(far),
+        [false, false],
+        "far labels keep theirs",
+      );
+      const same = [
+        { row: 0, col: 3 },
+        { row: 0, col: 3 },
+      ].map((pos, i) => ({ pos, label: LEAP_LABEL_KEYS[i] }));
+      assert.deepEqual(
+        resolveLeapConflicts(same),
+        [false, true],
+        "one cell holds one label",
+      );
+    });
+
+    test("a two-key pattern extends, a wrong key ends it", () => {
+      assert.equal(
+        nextLeapPattern("", "b", ["alpha beta"], { row: 0, col: 0 }),
+        "b",
+      );
+      assert.equal(
+        nextLeapPattern("b", "x", ["alpha beta"], { row: 0, col: 0 }),
+        undefined,
+      );
+    });
+
+    test("the leap session survives label jumps and ends on escape", () => {
+      const keys = compilePrompt();
+      let st = hit(createState(["foo bar baz bar baz"]), "backspace", keys);
+      st = hit(st, "a", keys);
+      st = hit(st, "r", keys);
+      assert.ok(
+        st.leap !== null && st.leap.complete,
+        "the pattern opens the session",
+      );
+      const label = st.leap.targets.find((entry) => entry.label !== "")?.label;
+      assert.ok(label !== undefined, "a labeled target exists");
+      st = hit(st, label, keys);
+      assert.equal(st.leap, null, "a label jump ends the session");
+      st = hit(st, "backspace", keys);
+      st = hit(st, "a", keys);
+      st = hit(st, "r", keys);
+      const cancelled = hit(st, "alt+x", keys);
+      assert.equal(cancelled.leap, null, "escape ends the session");
+      assert.equal(
+        cancelled.lines.join("\n"),
+        "foo bar baz bar baz",
+        "the cancel restores the text under the labels",
+      );
+    });
+    test("backspace edits the short pattern and cancels an empty one", () => {
+      const keys = compilePrompt();
+      let st = hit(createState(["apricot apricot"]), "backspace", keys);
+      st = hit(st, "p", keys);
+      st = hit(st, "r", keys);
+      assert.equal(st.leap?.pattern, "pr", "the pattern extends");
+      st = hit(st, "backspace", keys);
+      assert.equal(st.leap?.pattern, "p", "backspace drops the last char");
+      st = hit(st, "backspace", keys);
+      assert.equal(st.leap?.pattern, "", "and empties it");
+      st = hit(st, "backspace", keys);
+      assert.equal(st.leap, null, "an empty pattern cancels the session");
+      assert.equal(
+        st.lines.join("\n"),
+        "apricot apricot",
+        "the text comes back",
+      );
+      let other = hit(createState(["apricot apple"]), "backspace", keys);
+      other = hit(other, "p", keys);
+      other = hit(other, "backspace", keys);
+      other = hit(other, "l", keys);
+      assert.equal(other.leap?.pattern, "l", "BS p BS l leaves l");
+    });
+    test("a full pattern keeps backspace traversal and drops the last char", () => {
+      const keys = compilePrompt();
+      let st = hit(createState(["foo bar baz bar baz"]), "backspace", keys);
+      st = hit(st, "b", keys);
+      st = hit(st, "a", keys);
+      assert.ok(st.leap !== null && st.leap.complete, "the pattern fills");
+      const walked = hit(st, "backspace", keys);
+      assert.equal(walked.leap?.pattern, "b", "backspace drops the last char");
+      assert.notEqual(walked.cursor, st.cursor, "backspace walks the targets");
+    });
+    test("escape cancels a one-character pattern and restores the text", () => {
+      const keys = compilePrompt();
+      let st = hit(createState(["foo bar baz"]), "backspace", keys);
+      st = hit(st, "b", keys);
+      assert.ok(
+        st.leap !== null && !st.leap.complete,
+        "one character holds the session open",
+      );
+      const cancelled = hit(st, "escape", keys);
+      assert.equal(cancelled.leap, null, "escape cancels the pattern input");
+      assert.equal(
+        cancelled.lines.join("\n"),
+        "foo bar baz",
+        "the covered text comes back whole",
+      );
+    });
+    test("gs selects from the origin to the leap target", () => {
+      const keys = compilePrompt();
+      let st = hit(createState(["foo bar baz"]), "g", keys);
+      st = hit(st, "s", keys);
+      st = hit(st, "b", keys);
+      st = hit(st, "a", keys);
+      assert.ok(st.leap !== null, "gs opens the leap session");
+      const label = st.leap.targets.find((entry) => entry.label !== "")?.label;
+      st = hit(st, label ?? "s", keys);
+      assert.equal(st.mode, "visual", "the jump selects in visual mode");
+      assert.deepEqual(st.anchor, { row: 0, col: 0 });
+      assert.equal(st.cursor.col, 8);
+    });
+    test("config defaults leap on and validates the option", () => {
+      assert.equal(readConfig({}).leap, true);
+      assert.throws(
+        () => readConfig({ vimify: { opts: { leap: "yes" } } }),
+        /leap/,
+      );
+    });
+  });
+
+  describe("increment", () => {
+    test("adds to the number at the cursor and lands on its last digit", () => {
+      const result = incrementNumber("count = 41", 0, 1n);
+      assert.equal(result.line, "count = 42");
+      assert.equal(result.cursorCol, 9);
+    });
+
+    test("subtracts and keeps hex case and width", () => {
+      const result = incrementNumber("0x00FF", 0, -1n);
+      assert.equal(result.line, "0x00FE");
+    });
+
+    test("returns null when the line holds no number", () => {
+      assert.equal(incrementNumber("hello", 0, 1n), null);
+    });
+  });
+
+  describe("cursor shape", () => {
+    test("insert and replace ask for the bar cursor", () => {
+      assert.equal(cursorShapeFor("insert"), BAR_CURSOR_SHAPE);
+      assert.equal(cursorShapeFor("replace"), BAR_CURSOR_SHAPE);
+    });
+
+    test("normal, visual and search ask for the block cursor", () => {
+      assert.equal(cursorShapeFor("normal"), BLOCK_CURSOR_SHAPE);
+      assert.equal(cursorShapeFor("visual"), BLOCK_CURSOR_SHAPE);
+      assert.equal(cursorShapeFor("visual-line"), BLOCK_CURSOR_SHAPE);
+      assert.equal(cursorShapeFor("visual-block"), BLOCK_CURSOR_SHAPE);
+      assert.equal(cursorShapeFor("search"), BLOCK_CURSOR_SHAPE);
+    });
+
+    test("the option defaults off", () => {
+      assert.equal(readConfig({}).cursorShape, false);
+    });
+  });
+
+  describe("subword motion", () => {
+    test("the option defaults off", () => {
+      assert.equal(readConfig({}).subword, false);
+    });
+
+    test("camelCase splits into its parts", () => {
+      const lines = ["myVarName"];
+      assert.equal(
+        wordForward(lines, { row: 0, col: 0 }, subwordClassAt).col,
+        2,
+      );
+      assert.equal(
+        wordForward(lines, { row: 0, col: 2 }, subwordClassAt).col,
+        5,
+      );
+    });
+
+    test("off keeps a run of letters as one word", () => {
+      assert.equal(wordForward(["myVarName"], { row: 0, col: 0 }).col, 8);
+    });
+  });
+
+  describe("targets.vim objects", () => {
+    test("the option defaults off", () => {
+      assert.equal(readConfig({}).targets, false);
+    });
+
+    test("on binds the inline inner paren object", () => {
+      const keys = compileEditorKeys({}, undefined, false, false, true);
+      assert.ok(keys.n.objects.actions.has("I\u0000("));
+    });
+
+    test("off does not bind the inline inner paren object", () => {
+      const keys = compileEditorKeys({});
+      assert.equal(keys.n.objects.actions.has("I\u0000("), false);
+    });
+
+    test("inner paren selects the text between parentheses", () => {
+      const state = {
+        ...createState(["foo(bar)"], { height: 1 }),
+        cursor: { row: 0, col: 4 },
+      };
+      const object = TARGETS_OBJECTS.get("i(")?.select(state, 1);
+      assert.deepEqual(object, {
+        start: { row: 0, col: 4 },
+        end: { row: 0, col: 6 },
+        linewise: false,
+      });
+    });
+  });
+
+  describe("border and label paint policy", () => {
+    test("the defaults keep the paired label", () => {
+      const config = readConfig({});
+      assert.equal(config.labelSync.normal, "mode");
+      assert.equal(config.labelSide, "both");
+    });
+
+    test("labelSide accepts left, right or both", () => {
+      assert.equal(
+        readConfig({ vimify: { opts: { labelSide: "right" } } }).labelSide,
+        "right",
+      );
+      assert.equal(
+        readConfig({ vimify: { opts: { labelSide: "left" } } }).labelSide,
+        "left",
+      );
+      assert.equal(
+        readConfig({ vimify: { opts: { labelSide: "both" } } }).labelSide,
+        "both",
+      );
+      assert.throws(() =>
+        readConfig({ vimify: { opts: { labelSide: "middle" } } }),
+      );
+    });
+
+    test("a right-side label draws after the text", () => {
+      const painted = paintMarker(
+        ["+----+", "text", "+----+"],
+        80,
+        "insert",
+        (_mode, text) => text,
+        "right",
+      );
+      assert.match(painted[1] ?? "", /I\s*$/u);
+      assert.equal(painted[2], "+----+");
+    });
+
+    test("the paired label draws the letter left and the word right", () => {
+      const painted = paintMarker(
+        ["+----+", "text", "+----+"],
+        80,
+        "insert",
+        (_mode, text) => text,
+        "both",
+      );
+      assert.match(painted[1] ?? "", /^\s*I\s+text$/u);
+      assert.equal(painted[2], "+----+ INSERT", "one space pads the word");
+    });
+  });
+
+  describe("external editor chord", () => {
+    test("the option defaults off and accepts a boolean", () => {
+      assert.equal(readConfig({}).externalEditor, false);
+      assert.equal(
+        readConfig({ vimify: { opts: { externalEditor: true } } })
+          .externalEditor,
+        true,
+      );
+      assert.throws(() =>
+        readConfig({ vimify: { opts: { externalEditor: "yes" } } }),
+      );
+    });
+  });
+
+  describe("minimal EX", () => {
+    test("parseEx maps w, wq, x to submit and q to quit", () => {
+      assert.equal(parseEx("w").action, "submit");
+      assert.equal(parseEx("wq").action, "submit");
+      assert.equal(parseEx("x").action, "submit");
+      assert.equal(parseEx("q").action, "quit");
+      assert.equal(parseEx("q!").action, "quit");
+      assert.equal(parseEx("q!").force, true);
+      assert.equal(parseEx("wq!").force, true);
+      assert.equal(parseEx("%s/foo/bar").action, "unsupported");
+      assert.equal(parseEx("").name, "");
+    });
+  });
+
+  describe("file picker helpers", () => {
+    test("mention quotes a path with spaces", () => {
+      assert.equal(mention("a b.txt"), '@"a b.txt" ');
+      assert.equal(mention("a.txt"), "@a.txt ");
+    });
+    test("parseQuery keeps a plain term against the project root", () => {
+      const parsed = parseQuery("src/ind", "/proj", "/home/u", () => []);
+      assert.equal(parsed.root, "/proj");
+      assert.equal(parsed.term, "src/ind");
     });
   });
 
@@ -9784,6 +10354,49 @@ describe("vimify", () => {
 
     const IDENT = ["Call supercalifragilistic", "expialidocious now"];
     const IDENT_BREAKS = ["", " "];
+
+    test("line and number objects follow the Neovim mini.ai spec", () => {
+      const lines = ["", "  pay 42.5 now", ""];
+      const quoted = ["", '  say "hi" now', ""];
+      assert.deepEqual(
+        textObject(lines, [], { row: 1, col: 2 }, "inner", "line"),
+        { start: { row: 1, col: 0 }, end: { row: 1, col: 14 }, linewise: true },
+        "il covers the row",
+      );
+      assert.deepEqual(
+        textObject(lines, [], { row: 1, col: 2 }, "outer", "line"),
+        { start: { row: 0, col: 0 }, end: { row: 2, col: 0 }, linewise: true },
+        "al takes the blank rows around",
+      );
+      assert.deepEqual(
+        textObject(lines, [], { row: 1, col: 7 }, "inner", "number"),
+        {
+          start: { row: 1, col: 6 },
+          end: { row: 1, col: 10 },
+          linewise: false,
+        },
+        "in covers the digits",
+      );
+      assert.deepEqual(
+        textObject(lines, [], { row: 1, col: 6 }, "outer", "number"),
+        {
+          start: { row: 1, col: 6 },
+          end: { row: 1, col: 10 },
+          linewise: false,
+        },
+        "an keeps the digits when no sign precedes",
+      );
+      assert.deepEqual(
+        textObject(quoted, [], { row: 1, col: 8 }, "inner", "quoteRun"),
+        { start: { row: 1, col: 7 }, end: { row: 1, col: 8 }, linewise: false },
+        "iq covers the run between the quotes",
+      );
+      assert.deepEqual(
+        textObject(quoted, [], { row: 1, col: 8 }, "outer", "quoteRun"),
+        { start: { row: 1, col: 6 }, end: { row: 1, col: 9 }, linewise: false },
+        "aq keeps the quote characters",
+      );
+    });
 
     test("a counted word object carries on across a wrap", () => {
       const lines = ["one two", "three four"];
@@ -10041,6 +10654,20 @@ describe("vimify", () => {
         copied(reader(PROSE.slice(0, 3), []), "yankLine"),
         `${PROSE[0]}\n`,
       );
+    });
+  });
+
+  describe("visual objects", () => {
+    test("grows the selection by one object per repeat of the key", () => {
+      const km = compilePrompt();
+      let s = createState(["alpha beta gamma delta epsilon"]);
+      s = hit(s, "v", km).state;
+      s = hit(hit(s, "a", km).state, "w", km).state;
+      assert.equal(s.cursor.col, 5);
+      for (const end of [10, 16, 22]) {
+        s = hit(hit(s, "a", km).state, "w", km).state;
+        assert.equal(s.cursor.col, end);
+      }
     });
   });
 });

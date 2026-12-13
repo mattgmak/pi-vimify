@@ -10,18 +10,19 @@ import type { OperatorRange, State } from "./state.ts";
 import type { ObjectKind, ObjectSide } from "./text.ts";
 import { textObject } from "./text.ts";
 
-/** The pairs a surround action can add, by the character that names them. */
+/** The pairs a surround action can add, by the character that names them.
+ * Opening brackets keep an inner space, as mini.surround 0.18 does. */
 const PAIRS: Record<string, readonly [string, string]> = {
-  "(": ["(", ")"],
+  "(": ["( ", " )"],
   ")": ["(", ")"],
   b: ["(", ")"],
-  "[": ["[", "]"],
+  "[": ["[ ", " ]"],
   "]": ["[", "]"],
   r: ["[", "]"],
-  "{": ["{", "}"],
+  "{": ["{ ", " }"],
   "}": ["{", "}"],
   B: ["{", "}"],
-  "<": ["<", ">"],
+  "<": ["< ", " >"],
   ">": ["<", ">"],
   a: ["<", ">"],
   '"': ['"', '"'],
