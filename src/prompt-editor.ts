@@ -3406,7 +3406,14 @@ export function installPromptEntry(
       session.handleInput(data);
     };
     paintBorders(editor, session);
-    return clickable(glyphFree(hideCursor(editor, session)), enter, options);
+    const inst = clickable(
+      glyphFree(hideCursor(editor, session)),
+      enter,
+      options,
+    );
+    // The powerline footer reads this symbol to drop its prompt glyph.
+    Object.defineProperty(inst, OURS, { value: true });
+    return inst;
   };
   Object.defineProperty(factory, OURS, { value: true });
   setEditorComponent.call(ui, factory);
