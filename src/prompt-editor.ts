@@ -127,11 +127,13 @@ const PROMPT_GLYPH = new RegExp(
 /**
  * Columns the prompt glyph adds to the marker's taken width.
  *
- * `glyphFree` cuts the prefix back out after the paint, so the marker keeps the
- * width it already reports. The constant names that assumption at the one site
- * that needs it.
+ * `glyphFree` cuts the prefix back out after the paint but keeps one space
+ * between the marker and the text, so the row carries one extra column.
  */
-const PROMPT_GLYPH_WIDTH = 0;
+const PROMPT_GLYPH_WIDTH = 1;
+
+/** Set once a render cut the footer prefix out of the row. */
+let glyphPrefixCut = false;
 
 /** A key that carries no character: Pi keeps Enter, Tab and its own shortcuts. */
 const isSpecial = (token: string): boolean => typedChar(token) === null;
@@ -1436,7 +1438,10 @@ class PromptSession {
     const side = this.options.labelSide ?? DEFAULT_LABEL_SIDE;
     const taken = markerWidth(mode, width);
     const painted = paintMarker(lines, width, mode, paint, side);
-    return [painted, side === "right" ? 0 : taken + PROMPT_GLYPH_WIDTH];
+    return [
+      painted,
+      side === "right" ? 0 : taken + (glyphPrefixCut ? PROMPT_GLYPH_WIDTH : 0),
+    ];
   }
 
   /** Paint the search matches and, in a Visual mode, the selected cells. */
@@ -3674,6 +3679,7 @@ function glyphFree(editor: EditorLike): EditorLike {
 function cutGlyphPrefix(line: string): string {
   const at = line.search(PROMPT_GLYPH);
   if (at < 0) return line;
+  glyphPrefixCut = true;
   const hit = line.slice(at).match(PROMPT_GLYPH);
   if (hit === null) return line;
   let from = at;
