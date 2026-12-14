@@ -69,6 +69,7 @@ export function launch(name, options = {}) {
     LINES: String(HEIGHT),
     VISUAL: FAKE_EDITOR,
     VIMIFY_E2E_STATE: join(dir, "state.json"),
+    ...(process.env.VLINE_DEBUG ? { VLINE_DEBUG: "1" } : {}),
     ...options.env,
   };
   const exports = Object.entries(env)

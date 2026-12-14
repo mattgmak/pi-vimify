@@ -657,6 +657,42 @@ describe("leap", () => {
     sleep(150);
   });
 
+  it("paints a visual line row whole from its first column", async () => {
+    leapName = "vline1";
+    setPrompt(s(), `aaa fa ${"x".repeat(95)}fa`, () => true);
+    let prev = "";
+    s().waitUntil(
+      () => {
+        const t = text(s());
+        const settled = t === prev && t.length > 0;
+        prev = t;
+        return settled;
+      },
+      "the long prompt settles",
+      5000,
+    );
+    s().send("g", "g");
+    await sleep(200);
+    s().send("V");
+    await sleep(200);
+    s().send("G");
+    await sleep(300);
+    const rawAll = tmux(["capture-pane", "-p", "-e", "-t", leapName]);
+    const rows = rawAll.split("\n").filter((line) => /x{5}|fa/.test(line));
+    const first = rows.find((line) => /fa/.test(line));
+    assert.ok(
+      first !== undefined && first.includes("48;5;24"),
+      "a visual line row paints its selection",
+    );
+    assert.ok(
+      first !== undefined && first.indexOf("48;5;24") < first.indexOf("fa"),
+      "the paint covers the row text, not a trailing fragment",
+    );
+    s().send("Escape", "i");
+    s().waitForNormal();
+    sleep(150);
+  });
+
   it("backspace edits the short leap pattern", async () => {
     leapName = "leap13";
     setPrompt(s(), "apricot pear lp lp");

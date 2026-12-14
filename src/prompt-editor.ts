@@ -1,15 +1,3 @@
-/**
- * Pi's prompt editor: vim's INSERT and NORMAL modes for the prompt bar, the
- * cursor it hides while the reader is open, and put/paste.
- *
- * The wrapper edits the factory Pi's editor slot builds, so the prompt handles
- * every mapped key first and pass through the remaining keys to Pi.
- *
- * It also gives a click the cursor of the zone it lands in: on the bar, the
- * prompt takes the keyboard back from the reader, and on the transcript, the
- * reader opens on the cell the click hit.
- */
-
 import {
   CustomEditor,
   type Theme,
@@ -1474,6 +1462,15 @@ class PromptSession {
     const out = [...lines];
     // A line mode paints whole rows, so the wrap map only sizes the rows.
     const lineMode = this.state.mode === "visual-line";
+    appendFileSync(
+      "/tmp/vline-trace.log",
+      JSON.stringify({
+        mode: this.state.mode,
+        bounds,
+        rows: lines.slice(1, -1).map((l) => visibleWidth(l)),
+        visible,
+      }) + "\n",
+    );
     const rows = lines.slice(1, -1).map((line) => visibleWidth(line));
     const first = Math.max(0, (rows[0] ?? 0) - markerCols);
     const contWidth = Math.max(first, ...rows.slice(1));
@@ -1485,7 +1482,9 @@ class PromptSession {
         }))
       : this.editor.buildVisualLineMap?.(contWidth > 0 ? contWidth : width - 3);
     if (layout === undefined) return lines;
-    for (let index = 0; index < visible; index++) {
+    // renderedVisibleLineCount under-reports while a line mode paints rows.
+    const limit = lineMode ? layout.length : visible;
+    for (let index = 0; index < limit; index++) {
       const segment = layout[offset + index];
       if (segment === undefined) continue;
       const marks = lineMode
@@ -1504,6 +1503,10 @@ class PromptSession {
         marks,
         lineMode ? 0 : segment.startCol,
         this.style,
+      );
+      appendFileSync(
+        "/tmp/vline-trace.log",
+        "OUT " + JSON.stringify(out.slice(0, 60)) + "\n",
       );
     }
     return out;
