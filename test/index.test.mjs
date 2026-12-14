@@ -9850,7 +9850,10 @@ describe("vimify", () => {
       ]) {
         assert.ok(markerWidth(mode, 80) > 0, `${mode} has no marker`);
         const painted = paint(mode, "x");
-        assert.match(painted, /^\x1b\[30;48;5;(33|46|196|208)mx\x1b\[39;49m$/u);
+        assert.match(
+          painted,
+          /^\x1b\[30;48;5;(231|59|161|200|92)mx\x1b\[39;49m$/u,
+        );
         seen.add(painted);
       }
       assert.ok(seen.size > 1, "modes carry distinct colours");

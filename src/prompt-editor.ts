@@ -20,7 +20,6 @@ import {
   type TuiMouseEventResult,
   visibleWidth,
 } from "@earendil-works/pi-tui";
-
 import { runAction } from "./actions.ts";
 import { ESC, ESCAPE, GRAPHEMES } from "./cells.ts";
 import { readClipboard, writeClipboard } from "./clipboard.ts";
@@ -1387,8 +1386,14 @@ class PromptSession {
     const leap = this.state.leap;
     // A label shows as soon as the pattern names a match, at one character too.
     if (leap === null || leap.targets.length === 0) return lines;
+    // The map must agree with the width the bar rendered at. Continuation
+    // rows carry no marker prefix, so their longest row is that width.
+    const contWidth = Math.max(
+      0,
+      ...lines.slice(2, -1).map((line) => visibleWidth(line)),
+    );
     const layout = this.editor.buildVisualLineMap?.(
-      this.editor.lastWidth ?? width - 3,
+      contWidth > 0 ? contWidth : width - 3,
     );
     if (layout === undefined) return lines;
     const maxPadding = Math.max(0, Math.floor((width - 1) / 2));

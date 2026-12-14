@@ -147,7 +147,7 @@ describe("prompt marker, padding cell, cursor shape and increment", () => {
     // indicator's own colour instead of a plain space.
     assert.match(
       s().raw(),
-      /\x1b\[30;48;5;46m INSERT\x1b\[39;49m/,
+      /\x1b\[30;48;5;59m INSERT\x1b\[39;49m/,
       "pad inside the block",
     );
     assert.doesNotMatch(

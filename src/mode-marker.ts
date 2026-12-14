@@ -47,14 +47,15 @@ const TOKEN: Record<Mode, ThemeToken> = {
 };
 
 /** The 256-colour background each mode's marker block carries. */
+// The user's nvim mini.statusline mode colors, nearest 256 color.
 const MODE_BG: Record<Mode, string> = {
-  normal: "33",
-  insert: "46",
-  replace: "196",
-  search: "33",
-  visual: "208",
-  "visual-line": "208",
-  "visual-block": "208",
+  normal: "231",
+  insert: "59",
+  replace: "161",
+  search: "200",
+  visual: "92",
+  "visual-line": "92",
+  "visual-block": "92",
 };
 
 /** Paints a mode's marker; built once from the active theme. */
