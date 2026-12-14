@@ -46,13 +46,16 @@ const TOKEN: Record<Mode, ThemeToken> = {
   "visual-block": "customMessageLabel",
 };
 
-/**
- * The 256-colour background every mode's marker and word carry.
- *
- * One rail colour serves every mode: the marker letter and the mode word name
- * the mode, and the block stays the same.
- */
-const RAIL_BG = "8";
+/** The 256-colour foreground each mode's marker letter carries. */
+const MODE_FG: Record<Mode, string> = {
+  normal: "39",
+  insert: "46",
+  replace: "196",
+  search: "39",
+  visual: "208",
+  "visual-line": "208",
+  "visual-block": "208",
+};
 
 /** Paints a mode's marker; built once from the active theme. */
 export type MarkerPaint = (mode: Mode, text: string) => string;
@@ -70,7 +73,7 @@ export function markerPaint(
   _theme: Theme,
   _labelSync?: Partial<Record<Mode, SurfaceSync>>,
 ): MarkerPaint {
-  return (_mode, text) => `\x1b[30;48;5;${RAIL_BG}m${text}\x1b[39;49m`;
+  return (mode, text) => `\x1b[38;5;${MODE_FG[mode]}m${text}\x1b[39m`;
 }
 
 /** The token a label policy paints with. */

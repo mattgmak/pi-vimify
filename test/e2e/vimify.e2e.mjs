@@ -144,10 +144,10 @@ describe("prompt marker, padding cell, cursor shape and increment", () => {
     assert.equal(barWord(s().capture()), "INSERT");
     assert.equal(lastCursorShape(s().raw()), "bar", "INSERT asks for a bar");
     // The pad left of the word sits inside the paint, so it carries the
-    // indicator's own block instead of a plain space.
+    // indicator's own colour instead of a plain space.
     assert.match(
       s().raw(),
-      /\x1b\[30;48;5;8m INSERT\x1b\[39;49m/,
+      /\x1b\[38;5;46m INSERT\x1b\[39m/,
       "pad inside the block",
     );
     assert.doesNotMatch(

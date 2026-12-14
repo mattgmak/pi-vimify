@@ -118,11 +118,10 @@ const OURS = Symbol.for("vimify.editor");
  *
  * The footer builds the prefix as ` ${glyph} `, colored. Pi-Bolt's powerline
  * footer prepends that after the paint, and the vim mode marker sits ahead of
- * it. The pattern swallows the glyph and every space beside it.
+ * it. The pattern swallows the glyph, its two SGR runs and the spaces beside
+ * it, and stops short of the marker's own reset.
  */
-const PROMPT_GLYPH = new RegExp(
-  `(?: ?(?:${ESC}\\[[0-9;]*m)?)+[>$](?: ?(?:${ESC}\\[[0-9;]*m)?)+`,
-);
+const PROMPT_GLYPH = new RegExp(` ${ESC}\\[[0-9;]*m[>$]${ESC}\\[[0-9;]*m `);
 
 /**
  * Columns the prompt glyph adds to the marker's taken width.
@@ -3688,8 +3687,8 @@ function cutGlyphPrefix(line: string): string {
   while (line[to] === " ") to += 1;
   const head = line.slice(0, from);
   // Keep one space between the marker and the text. Keep none when the row
-  // starts at the glyph.
-  return head + (head.trimEnd() === "" ? "" : " ") + line.slice(to);
+  // starts at the glyph. The marker already ends its own space.
+  return head + (head === "" || head.endsWith(" ") ? "" : " ") + line.slice(to);
 }
 
 /** Hide the prompt's cursor while the reader is open, keeping the key handler. */
