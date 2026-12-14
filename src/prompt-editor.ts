@@ -1482,7 +1482,14 @@ class PromptSession {
         ? bounds !== null &&
           bounds.start.row <= segment.logicalLine &&
           segment.logicalLine <= bounds.end.row
-          ? [{ from: 0, to: Number.MAX_SAFE_INTEGER, kind: "selection" }]
+          ? [
+              {
+                // Stop one space past the last character of the row.
+                from: 0,
+                to: rowTextEnd(out[index + 1] ?? "") + 1,
+                kind: "selection" as const,
+              },
+            ]
           : []
         : this.marksOn(segment, bounds, matcher);
       if (marks.length === 0) continue;
@@ -3479,6 +3486,11 @@ function selectionColumns(
   const low = Math.max(range.start, segment.startCol);
   const high = Math.min(range.end, segment.startCol + segment.length);
   return high > low ? { from: low, to: high } : null;
+}
+
+/** Visible width of a row's text with the trailing spaces cut off. */
+function rowTextEnd(line: string): number {
+  return visibleWidth(line.replace(/\s+$/, ""));
 }
 
 /**
