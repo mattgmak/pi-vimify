@@ -147,7 +147,7 @@ describe("prompt marker, padding cell, cursor shape and increment", () => {
     // indicator's own block instead of a plain space.
     assert.match(
       s().raw(),
-      /\x1b\[30;48;5;2m INSERT\x1b\[39;49m/,
+      /\x1b\[30;48;5;8m INSERT\x1b\[39;49m/,
       "pad inside the block",
     );
     assert.doesNotMatch(
@@ -230,7 +230,7 @@ describe("editing", () => {
     s().waitForMarker("N");
   });
 
-  it("paints the visual selection on a blue band", () => {
+  it("paints the visual selection on its own band", () => {
     setPrompt(s(), "hello world");
     s().send("0");
     s().send("v");

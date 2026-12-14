@@ -1,7 +1,7 @@
 /**
  * The mode marker: the inverse-video ` N ` / ` I ` / ` V ` / ` L ` block drawn
  * before the composer's first line, plus the mode word drawn on the bar's
- * lower edge. Both take the mode's colour.
+ * lower edge. One background colour serves every mode.
  *
  * Pure: it takes the bar's rendered lines and returns them with the marker in
  * front of the first text line. That line shifts right by the marker's width.
@@ -46,16 +46,13 @@ const TOKEN: Record<Mode, ThemeToken> = {
   "visual-block": "customMessageLabel",
 };
 
-/** The 256-colour background each mode's marker and word carry. */
-const MODE_BG: Record<Mode, string> = {
-  normal: "4",
-  insert: "2",
-  replace: "3",
-  search: "9",
-  visual: "5",
-  "visual-line": "13",
-  "visual-block": "6",
-};
+/**
+ * The 256-colour background every mode's marker and word carry.
+ *
+ * One rail colour serves every mode: the marker letter and the mode word name
+ * the mode, and the block stays the same.
+ */
+const RAIL_BG = "8";
 
 /** Paints a mode's marker; built once from the active theme. */
 export type MarkerPaint = (mode: Mode, text: string) => string;
@@ -73,7 +70,7 @@ export function markerPaint(
   _theme: Theme,
   _labelSync?: Partial<Record<Mode, SurfaceSync>>,
 ): MarkerPaint {
-  return (mode, text) => `\x1b[30;48;5;${MODE_BG[mode]}m${text}\x1b[39;49m`;
+  return (_mode, text) => `\x1b[30;48;5;${RAIL_BG}m${text}\x1b[39;49m`;
 }
 
 /** The token a label policy paints with. */

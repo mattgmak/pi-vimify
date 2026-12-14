@@ -9810,7 +9810,7 @@ describe("vimify", () => {
       assert.deepEqual(paintMarker(lines, 80, "visual", plain), lines);
     });
 
-    test("every mode names a token the painter uses", () => {
+    test("every mode paints the one rail colour", () => {
       const paint = markerPaint({});
       const seen = new Set();
       for (const mode of [
@@ -9827,7 +9827,7 @@ describe("vimify", () => {
         assert.match(painted, /^\x1b\[30;48;5;\d+mx\x1b\[39;49m$/u);
         seen.add(painted);
       }
-      assert.equal(seen.size, 7, "every mode needs its own background");
+      assert.equal(seen.size, 1, "every mode shares one background");
     });
 
     test("vimify.opts.promptMarker is off unless set", () => {
