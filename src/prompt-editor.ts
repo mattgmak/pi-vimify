@@ -630,12 +630,12 @@ class PromptSession {
     return this.editor.getText();
   }
 
-  /** The paint for one border line while INSERT or REPLACE types, else null. */
-  borderPaint(side: "top" | "bottom"): ((text: string) => string) | null {
-    if (this.state.mode !== "insert" && this.state.mode !== "replace") {
-      return null;
-    }
-    return this.options[side === "top" ? "borderTop" : "borderBottom"];
+  /**
+   * The paint for one border line: null keeps Pi's own border colour, so the
+   * rules stay one colour across every vim mode.
+   */
+  borderPaint(_side: "top" | "bottom"): ((text: string) => string) | null {
+    return null;
   }
 
   /**
@@ -1344,8 +1344,9 @@ class PromptSession {
   paint(lines: string[], width: number): string[] {
     this.syncCursorShape();
     if (this.exBuffer !== null) return this.paintEx(lines);
-    const [painted, markerCols] = this.paintMarker(
-      this.paintMarks(lines, width),
+    const markerCols = markerWidth(this.state.mode, width);
+    const [painted] = this.paintMarker(
+      this.paintMarks(lines, width, markerCols),
       width,
     );
     const prompt = this.state.prompt;
@@ -1456,31 +1457,52 @@ class PromptSession {
   }
 
   /** Paint the search matches and, in a Visual mode, the selected cells. */
-  private paintMarks(lines: string[], width: number): string[] {
+  private paintMarks(
+    lines: string[],
+    width: number,
+    markerCols: number,
+  ): string[] {
     const matcher = this.viewMatcher();
     const bounds = isVisualMode(this.state.mode)
       ? selectionBounds(this.state)
       : null;
     if (matcher === null && bounds === null) return lines;
-    const layout = this.editor.buildVisualLineMap?.(
-      this.editor.lastWidth ?? width,
-    );
-    if (layout === undefined) return lines;
     const maxPadding = Math.max(0, Math.floor((width - 1) / 2));
     const padding = Math.min(this.editor.getPaddingX?.() ?? 0, maxPadding);
     const offset = this.editor.scrollOffset ?? 0;
     const visible = this.editor.renderedVisibleLineCount ?? 0;
     const out = [...lines];
+    // A line mode paints whole rows, so the wrap map only sizes the rows.
+    const lineMode = this.state.mode === "visual-line";
+    const rows = lines.slice(1, -1).map((line) => visibleWidth(line));
+    const first = Math.max(0, (rows[0] ?? 0) - markerCols);
+    const contWidth = Math.max(first, ...rows.slice(1));
+    const layout = lineMode
+      ? rows.map((_, index) => ({
+          logicalLine: index,
+          startCol: 0,
+          length: 0,
+        }))
+      : this.editor.buildVisualLineMap?.(contWidth > 0 ? contWidth : width - 3);
+    if (layout === undefined) return lines;
     for (let index = 0; index < visible; index++) {
       const segment = layout[offset + index];
       if (segment === undefined) continue;
-      const marks = this.marksOn(segment, bounds, matcher);
+      const marks = lineMode
+        ? bounds !== null &&
+          bounds.start.row <= segment.logicalLine &&
+          segment.logicalLine <= bounds.end.row
+          ? [{ from: 0, to: Number.MAX_SAFE_INTEGER, kind: "selection" }]
+          : []
+        : this.marksOn(segment, bounds, matcher);
       if (marks.length === 0) continue;
+      // The footer indents continuation rows by one space; keep it plain.
+      const indent = index > 0 ? 1 : 0;
       out[index + 1] = paintPromptMarks(
         out[index + 1] ?? "",
-        padding,
+        padding + indent,
         marks,
-        segment.startCol,
+        lineMode ? 0 : segment.startCol,
         this.style,
       );
     }
