@@ -114,28 +114,24 @@ import { clamp, comparePos, FINAL_NEWLINE, selectionOnRow } from "./text.ts";
 const OURS = Symbol.for("vimify.editor");
 
 /**
- * Columns the prompt glyph takes before the bar's text.
+ * Pi's prompt glyph, with the SGR runs and spaces the footer pads it with.
  *
- * Pi's editor draws ` > ` there, colored. `glyphFree` cuts that prefix and the
- * space it pads out of the render. The text then keeps its own columns, and the
- * marker and the selection stay aligned. This constant names the assumption
- * where the marker reports it.
+ * The footer builds the prefix as ` ${glyph} `, colored. Pi-Bolt's powerline
+ * footer prepends that after the paint, and the vim mode marker sits ahead of
+ * it. The pattern swallows the glyph and every space beside it.
  */
-const PROMPT_GLYPH_WIDTH = 0;
+const PROMPT_GLYPH = new RegExp(
+  `(?: ?(?:${ESC}\\[[0-9;]*m)?)+[>$](?: ?(?:${ESC}\\[[0-9;]*m)?)+`,
+);
 
 /**
- * Pi's prompt glyph and the space it pads on each side.
+ * Columns the prompt glyph adds to the marker's taken width.
  *
- * The anchored form matches the glyph at the head of a row. The loose form
- * matches it anywhere. The loose form covers the case where the marker sits at
- * the head: Pi-Bolt's powerline footer prepends the glyph after the paint.
+ * `glyphFree` cuts the prefix back out after the paint, so the marker keeps the
+ * width it already reports. The constant names that assumption at the one site
+ * that needs it.
  */
-const PROMPT_GLYPH_PREFIX = new RegExp(
-  ` ?(?:${ESC}\\[[0-9;]*m)?[>$](?:${ESC}\\[[0-9;]*m)? `,
-);
-const PROMPT_GLYPH_ANYWHERE = new RegExp(
-  ` ?(?:${ESC}\\[[0-9;]*m)?[>$](?:${ESC}\\[[0-9;]*m)? ?`,
-);
+const PROMPT_GLYPH_WIDTH = 0;
 
 /** A key that carries no character: Pi keeps Enter, Tab and its own shortcuts. */
 const isSpecial = (token: string): boolean => typedChar(token) === null;
@@ -3643,7 +3639,7 @@ function paintedBorder(
  * Cut Pi's prompt glyph off the bar's first text row.
  *
  * Pi hardcodes the glyph and colors it, so `editor.prompt` cannot reach it.
- * The wrapper strips the glyph and the space it pads, after the session paints.
+ * The wrapper cuts the glyph and the spaces beside it after the session paints.
  * The text then keeps its own columns, and the marker and the selection stay
  * aligned with it.
  *
@@ -3658,14 +3654,36 @@ function glyphFree(editor: EditorLike): EditorLike {
     // The first text row carries the glyph; the row above it is a border.
     const first = lines.length > 1 ? 1 : 0;
     const line = lines[first];
-    if (line !== undefined) {
-      const anchored = line.replace(PROMPT_GLYPH_PREFIX, "");
-      lines[first] =
-        anchored === line ? line.replace(PROMPT_GLYPH_ANYWHERE, "") : anchored;
-    }
+    if (line !== undefined) lines[first] = cutGlyphPrefix(line);
     return lines;
   };
   return editor;
+}
+
+/**
+ * Cut the footer's prompt prefix out of one rendered row.
+ *
+ * The glyph may carry SGR runs, and the vim mode marker may sit ahead of it.
+ * The footer pads the glyph with spaces of its own. Cutting the glyph and every
+ * space beside it drops the whole prefix, so no stray column survives. One
+ * space keeps the marker off the text.
+ *
+ * @param line - One rendered row.
+ * @returns The row without the prefix.
+ */
+function cutGlyphPrefix(line: string): string {
+  const at = line.search(PROMPT_GLYPH);
+  if (at < 0) return line;
+  const hit = line.slice(at).match(PROMPT_GLYPH);
+  if (hit === null) return line;
+  let from = at;
+  let to = at + hit[0].length;
+  while (line[from - 1] === " ") from -= 1;
+  while (line[to] === " ") to += 1;
+  const head = line.slice(0, from);
+  // Keep one space between the marker and the text. Keep none when the row
+  // starts at the glyph.
+  return head + (head.trimEnd() === "" ? "" : " ") + line.slice(to);
 }
 
 /** Hide the prompt's cursor while the reader is open, keeping the key handler. */
