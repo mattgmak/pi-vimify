@@ -620,6 +620,43 @@ describe("leap", () => {
     s().waitForNormal();
     sleep(150);
   });
+  it("keeps a wrapped match label on the row where the match begins", async () => {
+    leapName = "leap16";
+    const filler = "x".repeat(95);
+    setPrompt(s(), `aaa fa ${filler}fa`, () => true);
+    // The harness drops keys in one long chunk, so wait for the text to settle.
+    let prev = "";
+    s().waitUntil(
+      () => {
+        const t = text(s());
+        const settled = t === prev && t.length > 0;
+        prev = t;
+        return settled;
+      },
+      "the long prompt settles",
+      5000,
+    );
+    const body = text(s());
+    const xs = (body.match(/x/g) ?? []).length;
+    s().send("0");
+    s().send("BSpace");
+    s().type("fa");
+    await sleep(300);
+    // The second match starts past column 100, so its label lands on the
+    // second visual row and covers the match start there.
+    const wrapCol = xs;
+    assert.ok(
+      s()
+        .capture()
+        .split("\n")
+        .some((line) => new RegExp(`^x{${wrapCol}}sa`).test(line)),
+      "the wrapped label sits on its own visual row",
+    );
+    s().send("Escape", "i");
+    s().waitForNormal();
+    sleep(150);
+  });
+
   it("backspace edits the short leap pattern", async () => {
     leapName = "leap13";
     setPrompt(s(), "apricot pear lp lp");

@@ -1388,7 +1388,7 @@ class PromptSession {
     // A label shows as soon as the pattern names a match, at one character too.
     if (leap === null || leap.targets.length === 0) return lines;
     const layout = this.editor.buildVisualLineMap?.(
-      this.editor.lastWidth ?? width,
+      this.editor.lastWidth ?? width - 3,
     );
     if (layout === undefined) return lines;
     const maxPadding = Math.max(0, Math.floor((width - 1) / 2));
@@ -1401,15 +1401,23 @@ class PromptSession {
     for (let index = 0; index < visible; index++) {
       const segment = layout[offset + index];
       if (segment === undefined) continue;
-      const labels = leap.targets
+      // A label sits on the visual row that holds its match start, at the
+      // column the match start holds inside that row. A wrapped word keeps
+      // its label on the row where the match begins.
+      const here = leap.targets
         .map((target, targetIndex) => ({ target, targetIndex }))
-        .filter(({ target }) => target.pos.row === segment.logicalLine);
-      if (labels.length === 0) continue;
+        .filter(
+          ({ target }) =>
+            target.pos.row === segment.logicalLine &&
+            target.pos.col >= segment.startCol &&
+            target.pos.col < segment.startCol + segment.length,
+        );
+      if (here.length === 0) continue;
       let line = out[index + 1];
       if (line === undefined) continue;
       // Only the marker's row shifts its text right; the rest keep the padding.
       const start = index === 0 ? padding + markerCols : padding;
-      for (const { target, targetIndex } of labels) {
+      for (const { target, targetIndex } of here) {
         const col = start + target.pos.col - segment.startCol;
         if (target.label !== "")
           line =
