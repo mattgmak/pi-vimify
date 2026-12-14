@@ -116,11 +116,26 @@ const OURS = Symbol.for("vimify.editor");
 /**
  * Columns the prompt glyph takes before the bar's text.
  *
- * Pi's editor draws `> ` there. The prompt blanks it, so the text starts at
- * the padding column and every column the marker and the selection paint use
- * stays true. The constant names that assumption where the marker reports it.
+ * Pi's editor draws ` > ` there, colored. `glyphFree` cuts that prefix and the
+ * space it pads out of the render. The text then keeps its own columns, and the
+ * marker and the selection stay aligned. This constant names the assumption
+ * where the marker reports it.
  */
 const PROMPT_GLYPH_WIDTH = 0;
+
+/**
+ * Pi's prompt glyph and the space it pads on each side.
+ *
+ * The anchored form matches the glyph at the head of a row. The loose form
+ * matches it anywhere. The loose form covers the case where the marker sits at
+ * the head: Pi-Bolt's powerline footer prepends the glyph after the paint.
+ */
+const PROMPT_GLYPH_PREFIX = new RegExp(
+  ` ?(?:${ESC}\\[[0-9;]*m)?[>$](?:${ESC}\\[[0-9;]*m)? `,
+);
+const PROMPT_GLYPH_ANYWHERE = new RegExp(
+  ` ?(?:${ESC}\\[[0-9;]*m)?[>$](?:${ESC}\\[[0-9;]*m)? ?`,
+);
 
 /** A key that carries no character: Pi keeps Enter, Tab and its own shortcuts. */
 const isSpecial = (token: string): boolean => typedChar(token) === null;
@@ -3375,7 +3390,7 @@ export function installPromptEntry(
       // Without Pi's editor internals there is no NORMAL mode to keep, so the
       // prompt keeps its plain editing and the entry key is not installed.
       promptEditor = undefined;
-      return clickable(hideCursor(editor), enter, options);
+      return clickable(glyphFree(hideCursor(editor)), enter, options);
     }
     const handle = editor.handleInput.bind(editor);
     const session = new PromptSession(editor, options, handle, () => enter());
@@ -3391,7 +3406,7 @@ export function installPromptEntry(
       session.handleInput(data);
     };
     paintBorders(editor, session);
-    return clickable(hideCursor(editor, session), enter, options);
+    return clickable(glyphFree(hideCursor(editor, session)), enter, options);
   };
   Object.defineProperty(factory, OURS, { value: true });
   setEditorComponent.call(ui, factory);
@@ -3622,6 +3637,35 @@ function paintedBorder(
       editor.borderColor = own;
     }
   };
+}
+
+/**
+ * Cut Pi's prompt glyph off the bar's first text row.
+ *
+ * Pi hardcodes the glyph and colors it, so `editor.prompt` cannot reach it.
+ * The wrapper strips the glyph and the space it pads, after the session paints.
+ * The text then keeps its own columns, and the marker and the selection stay
+ * aligned with it.
+ *
+ * @param editor - The prompt editor, wrapped in place.
+ * @returns The same editor, wrapped.
+ */
+function glyphFree(editor: EditorLike): EditorLike {
+  const render = editor.render?.bind(editor);
+  if (render === undefined) return editor;
+  editor.render = (width: number): string[] => {
+    const lines = render(width);
+    // The first text row carries the glyph; the row above it is a border.
+    const first = lines.length > 1 ? 1 : 0;
+    const line = lines[first];
+    if (line !== undefined) {
+      const anchored = line.replace(PROMPT_GLYPH_PREFIX, "");
+      lines[first] =
+        anchored === line ? line.replace(PROMPT_GLYPH_ANYWHERE, "") : anchored;
+    }
+    return lines;
+  };
+  return editor;
 }
 
 /** Hide the prompt's cursor while the reader is open, keeping the key handler. */

@@ -6908,6 +6908,17 @@ describe("vimify", () => {
           },
         },
       );
+      // Pi 1.10 hardcodes the glyph and colors it, so put it back by hand.
+      if (options.glyph === true) {
+        const render = editor.render.bind(editor);
+        editor.render = (width) => {
+          const lines = render(width);
+          if (lines.length > 1) {
+            lines[1] = ` \x1b[38;2;200;200;200m>\x1b[39m ${lines[1]}`;
+          }
+          return lines;
+        };
+      }
       const wrapped = factory();
       /**
        * The tokens bound to `action`, from the first of `maps` that binds it.
@@ -8608,6 +8619,21 @@ describe("vimify", () => {
         .trimEnd();
       assert.ok(row.endsWith("abcdef"), `the text keeps its cells: ${row}`);
       assert.ok(!row.includes(">"), "the glyph shifts no text");
+    });
+
+    test("the render strips the prompt glyph from the bar", () => {
+      const at = open({ glyph: true });
+      at.type("alpha beta");
+      at.leave();
+      const row = at.wrapped
+        .render(40)[1]
+        .replace(/\x1b\[[0-9;]*m/g, "")
+        .replace(/\x1b_pi:[^\x07]*\x07/g, "");
+      assert.ok(!row.includes(">"), `the glyph is gone: ${row}`);
+      assert.ok(
+        row.startsWith("alpha beta"),
+        `the text keeps its cells: ${row}`,
+      );
     });
 
     test("search walks the prompt", () => {
