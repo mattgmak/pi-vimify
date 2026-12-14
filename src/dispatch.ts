@@ -1037,7 +1037,13 @@ function selectObject(state: State, definition: ObjectDefinition): State {
   // An object that surrounds nothing leaves the selection as it was.
   if (object === null) return picked;
   // Vim grows a visual selection by one object per repeat of the same key.
-  if (state.mode !== "normal" && state.lastObject === definition.name) {
+  // A fresh `viw` after escape has no anchor yet: only a live selection
+  // grows, so the object starts at the word under the cursor.
+  if (
+    state.mode !== "normal" &&
+    state.anchor !== null &&
+    state.lastObject === definition.name
+  ) {
     const line = state.lines[state.cursor.row] ?? "";
     let col = state.cursor.col + 1;
     while (col < line.length && line[col] === " ") col += 1;

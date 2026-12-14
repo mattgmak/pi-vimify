@@ -3138,6 +3138,28 @@ describe("vimify", () => {
       assert.deepEqual(copied.state.cursor, { row: 0, col: 0 });
     });
 
+    test("a fresh viw after escape takes the whole word", () => {
+      const start = createState(["foo bar baz"], { height: 2, follow: false });
+      const once = press(
+        keymap,
+        { ...start, cursor: { row: 0, col: 5 } },
+        "v",
+        "i",
+        "w",
+      );
+      const escaped = press(keymap, once, "escape");
+      assert.equal(escaped.mode, "normal");
+      const fresh = press(
+        keymap,
+        { ...escaped, cursor: { row: 0, col: 5 } },
+        "v",
+        "i",
+        "w",
+      );
+      assert.deepEqual(fresh.anchor, { row: 0, col: 4 });
+      assert.deepEqual(fresh.cursor, { row: 0, col: 6 });
+    });
+
     test("select takes the text objects the operator does", () => {
       const start = createState(["foo bar baz"], { height: 2, follow: false });
       const at = (cursor, ...tokens) =>

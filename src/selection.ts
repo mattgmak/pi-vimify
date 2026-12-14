@@ -343,6 +343,9 @@ export function leaveVisual(state: State): State {
     mode: "normal",
     anchor: null,
     objectKeys: [],
+    // A new visual session starts fresh: the object-repeat grow belongs to
+    // the session that named the object.
+    lastObject: null,
   };
   if (mode === "normal" || mode === "search" || anchor === null) return left;
   return {
