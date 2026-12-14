@@ -113,6 +113,15 @@ import { clamp, comparePos, FINAL_NEWLINE, selectionOnRow } from "./text.ts";
 /** Marks an editor factory as already wrapped by this extension. */
 const OURS = Symbol.for("vimify.editor");
 
+/**
+ * Columns the prompt glyph takes before the bar's text.
+ *
+ * Pi's editor draws `> ` there. The prompt blanks it, so the text starts at
+ * the padding column and every column the marker and the selection paint use
+ * stays true. The constant names that assumption where the marker reports it.
+ */
+const PROMPT_GLYPH_WIDTH = 0;
+
 /** A key that carries no character: Pi keeps Enter, Tab and its own shortcuts. */
 const isSpecial = (token: string): boolean => typedChar(token) === null;
 
@@ -239,6 +248,8 @@ interface EditorLike {
   borderColor?: (text: string) => string;
   /** Pi's own `Ctrl-]` character jump waits for a character while this is set. */
   jumpMode?: unknown;
+  /** Pi's prompt glyph ahead of the bar's text: the prompt blanks it. */
+  prompt?: string;
   /** Pi's own editor state and the operations the prompt's edits share. */
   state?: { lines: string[]; cursorLine: number; cursorCol: number };
   setCursorCol?(col: number): void;
@@ -1414,7 +1425,7 @@ class PromptSession {
     const side = this.options.labelSide ?? DEFAULT_LABEL_SIDE;
     const taken = markerWidth(mode, width);
     const painted = paintMarker(lines, width, mode, paint, side);
-    return [painted, side === "right" ? 0 : taken];
+    return [painted, side === "right" ? 0 : taken + PROMPT_GLYPH_WIDTH];
   }
 
   /** Paint the search matches and, in a Visual mode, the selected cells. */
@@ -3354,6 +3365,9 @@ export function installPromptEntry(
     if (editor === undefined || typeof editor.handleInput !== "function") {
       return editor;
     }
+    // Blank the `> ` glyph Pi draws ahead of the text, so the bar's text starts
+    // at the padding column the marker and the selection paint assume.
+    editor.prompt = "";
     if (
       editor.state === undefined ||
       typeof editor.setCursorCol !== "function"

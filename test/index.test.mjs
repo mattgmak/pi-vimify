@@ -8572,6 +8572,44 @@ describe("vimify", () => {
       assert.doesNotMatch(at.wrapped.render(30).join("\n"), /\x1b\[48;5;\d+m/);
     });
 
+    test("the bar holds no prompt glyph", () => {
+      const at = open({ promptMarker: markerPaint(theme) });
+      at.type("alpha");
+      at.leave();
+      at.press("fileStart");
+      assert.equal(at.wrapped.prompt, "", "the glyph is blanked");
+      const painted = at.wrapped.render(30).join("\n");
+      assert.doesNotMatch(painted, />/, "no glyph on the bar");
+      assert.doesNotMatch(
+        painted.replace(/\x1b\[[0-9;]*m/g, ""),
+        />/,
+        "no glyph in the bar's text",
+      );
+    });
+
+    test("the visual highlight covers the selected text exactly", () => {
+      const at = open({ promptMarker: markerPaint(theme) });
+      at.type("abcdef");
+      at.leave();
+      at.press("fileStart");
+      at.press("select");
+      at.press("right", 2);
+      const painted = at.wrapped.render(30).join("\n");
+      const from = painted.indexOf("\x1b[48;5;236m");
+      assert.ok(from >= 0, "the selection paints");
+      const to = painted.indexOf("\x1b[49m", from);
+      const run = painted.slice(from, to).replace(/\x1b\[[0-9;]*m/g, "");
+      assert.equal(run, "ab", "the highlight covers the selection only");
+      const row = (
+        painted.split("\n").find((line) => line.includes("def")) ?? ""
+      )
+        .replace(/\x1b\[[0-9;]*m/g, "")
+        .replace(/\x1b_pi:[^\x07]*\x07/g, "")
+        .trimEnd();
+      assert.ok(row.endsWith("abcdef"), `the text keeps its cells: ${row}`);
+      assert.ok(!row.includes(">"), "the glyph shifts no text");
+    });
+
     test("search walks the prompt", () => {
       const at = open();
       at.type("one two one");

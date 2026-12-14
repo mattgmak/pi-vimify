@@ -116,6 +116,12 @@ describe("install over the prompt Pi builds", () => {
     s().send("x");
     s().waitUntil(() => text(s()) === "hell", "x deletes one character");
   });
+
+  it("keeps the prompt glyph off the bar", () => {
+    const pane = s().capture();
+    assert.doesNotMatch(pane, />/, "no glyph on the bar");
+    assert.equal(text(s()), "hell", "the text keeps its own cells");
+  });
 });
 
 describe("prompt marker, padding cell, cursor shape and increment", () => {
