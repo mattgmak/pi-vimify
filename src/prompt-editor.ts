@@ -1386,12 +1386,11 @@ class PromptSession {
     const leap = this.state.leap;
     // A label shows as soon as the pattern names a match, at one character too.
     if (leap === null || leap.targets.length === 0) return lines;
-    // The map must agree with the width the bar rendered at. Continuation
-    // rows carry no marker prefix, so their longest row is that width.
-    const contWidth = Math.max(
-      0,
-      ...lines.slice(2, -1).map((line) => visibleWidth(line)),
-    );
+    // The map must agree with the width the bar rendered at. The first text
+    // row carries the marker prefix, so subtract it before comparing.
+    const rows = lines.slice(1, -1).map((line) => visibleWidth(line));
+    const first = Math.max(0, (rows[0] ?? 0) - markerCols);
+    const contWidth = Math.max(first, ...rows.slice(1));
     const layout = this.editor.buildVisualLineMap?.(
       contWidth > 0 ? contWidth : width - 3,
     );
