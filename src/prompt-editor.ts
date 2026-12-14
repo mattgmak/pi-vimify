@@ -1462,15 +1462,6 @@ class PromptSession {
     const out = [...lines];
     // A line mode paints whole rows, so the wrap map only sizes the rows.
     const lineMode = this.state.mode === "visual-line";
-    appendFileSync(
-      "/tmp/vline-trace.log",
-      JSON.stringify({
-        mode: this.state.mode,
-        bounds,
-        rows: lines.slice(1, -1).map((l) => visibleWidth(l)),
-        visible,
-      }) + "\n",
-    );
     const rows = lines.slice(1, -1).map((line) => visibleWidth(line));
     const first = Math.max(0, (rows[0] ?? 0) - markerCols);
     const contWidth = Math.max(first, ...rows.slice(1));
@@ -1503,10 +1494,6 @@ class PromptSession {
         marks,
         lineMode ? 0 : segment.startCol,
         this.style,
-      );
-      appendFileSync(
-        "/tmp/vline-trace.log",
-        "OUT " + JSON.stringify(out.slice(0, 60)) + "\n",
       );
     }
     return out;
