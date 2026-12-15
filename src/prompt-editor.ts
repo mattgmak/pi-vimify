@@ -1486,7 +1486,7 @@ class PromptSession {
               {
                 // Stop one space past the last character of the row.
                 from: 0,
-                to: rowTextEnd(out[index + 1] ?? "") + 1,
+                to: rowTextEnd(out[index + 1] ?? "", index > 0 ? 1 : 0) + 1,
                 kind: "selection" as const,
               },
             ]
@@ -3488,9 +3488,9 @@ function selectionColumns(
   return high > low ? { from: low, to: high } : null;
 }
 
-/** Visible width of a row's text with the trailing spaces cut off. */
-function rowTextEnd(line: string): number {
-  return visibleWidth(line.replace(/\s+$/, ""));
+/** Visible width of a row's text with the leading indent and trailing spaces cut. */
+function rowTextEnd(line: string, indent: number): number {
+  return visibleWidth(line.slice(indent).replace(/\s+$/, ""));
 }
 
 /**
